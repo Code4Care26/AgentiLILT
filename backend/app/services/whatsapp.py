@@ -1,19 +1,19 @@
 import json
 
+from app.core.config import settings
 from app.schemas.whatsapp import (
     MetaWhatsAppDryRunRequest,
     MetaWhatsAppMessagePayload,
     MetaWhatsAppTextPayload,
 )
 
-DUMMY_PHONE_NUMBER_ID = "DUMMY_PHONE_NUMBER_ID"
 DUMMY_RECEIVER_NUMBER = "39XXXXXXXXXX"
 META_WHATSAPP_API_VERSION = "v25.0"
 
 
 class WhatsAppService:
     def build_text_message_request(self, message: str) -> MetaWhatsAppDryRunRequest:
-        url = f"https://graph.facebook.com/{META_WHATSAPP_API_VERSION}/{DUMMY_PHONE_NUMBER_ID}/messages"
+        url = f"https://graph.facebook.com/{META_WHATSAPP_API_VERSION}/{settings.whatsapp_phone_number_id}/messages"
         payload = MetaWhatsAppMessagePayload(
             messaging_product="whatsapp",
             to=DUMMY_RECEIVER_NUMBER,
