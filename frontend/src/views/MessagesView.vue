@@ -268,16 +268,11 @@ onMounted(() => {
 
 <template>
   <StaffShell
-    title="Prova Messaggi WhatsApp"
+    title="Comunicazioni WhatsApp"
     subtitle="Testa l'invio di un messaggio personalizzato verso un numero volontario in mock locale."
   >
     <div class="two-column">
       <section class="list-card">
-        <div class="section-header">
-          <strong>Invio personalizzato</strong>
-          <span class="pill">Mock API</span>
-        </div>
-
         <form class="auth-form" @submit.prevent="submit">
           <label class="field">
             <span>Tipo destinatario</span>
@@ -331,7 +326,7 @@ onMounted(() => {
           <p v-if="errorMessage" class="error-text">{{ errorMessage }}</p>
 
           <button class="primary-button" type="submit" :disabled="isSubmitting">
-            {{ isSubmitting ? 'Invio in corso...' : 'Invia messaggio test' }}
+            {{ isSubmitting ? 'Invio in corso...' : 'Invia messaggio' }}
           </button>
         </form>
       </section>
