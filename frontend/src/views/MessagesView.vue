@@ -7,7 +7,7 @@ import StaffShell from '../components/StaffShell.vue'
 
 type TestMessageRecord = {
   id: string
-  phones: string[]
+  recipients: string[]
   message: string
   recipient_name: string
   status: string
@@ -35,7 +35,7 @@ type WhatsAppRecipient = {
 }
 
 type RecentMessageRecord = {
-  phones: string[]
+  recipients: string[]
   recipient_name: string
   status: string
 }
@@ -82,7 +82,9 @@ const selectedEventVolunteers = computed(() =>
     .filter((volunteer): volunteer is Volunteer => Boolean(volunteer)),
 )
 
-const formatPhoneList = (phones: string[]) => phones.join(', ')
+const formatRecentRecipients = (recipients: string[]) => recipients.join(', ')
+
+const formatRecipient = (recipient: WhatsAppRecipient) => `${recipient.name} (${recipient.phone})`
 
 const selectVolunteer = (volunteerId: string) => {
   const volunteer = volunteers.value.find((item) => item.id === volunteerId)
@@ -224,19 +226,22 @@ const submit = async () => {
     )
     const recentMessage: RecentMessageRecord = form.recipient_type === 'event'
       ? {
-        phones: recipients.map((recipient) => recipient.phone),
+        recipients: recipients.map(formatRecipient),
         recipient_name: form.recipient_name || 'Evento test',
         status: response.data.messages.every((message) => message.received) ? 'received' : 'failed',
       }
       : {
-        phones: [response.data.messages[0]?.meta_request.payload.to ?? recipients[0].phone],
+        recipients: [formatRecipient({
+          ...recipients[0],
+          phone: response.data.messages[0]?.meta_request.payload.to ?? recipients[0].phone,
+        })],
         recipient_name: recipients[0].name,
         status: response.data.messages[0]?.received ? 'received' : 'failed',
       }
 
     messages.value = [{
       id: `msg-${Date.now()}`,
-      phones: recentMessage.phones,
+      recipients: recentMessage.recipients,
       recipient_name: recentMessage.recipient_name,
       message: form.message,
       status: recentMessage.status,
@@ -341,7 +346,7 @@ onMounted(() => {
           <li v-for="message in messages" :key="message.id">
             <div>
               <strong>{{ message.recipient_name }}</strong>
-              <p class="muted">{{ formatPhoneList(message.phones) }}</p>
+              <p class="muted">{{ formatRecentRecipients(message.recipients) }}</p>
               <p>{{ message.message }}</p>
             </div>
             <div>
