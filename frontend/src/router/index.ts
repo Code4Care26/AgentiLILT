@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
 import LoginView from '../views/LoginView.vue'
+import MessagesView from '../views/MessagesView.vue'
 import EventsView from '../views/EventsView.vue'
 import VolunteersView from '../views/VolunteersView.vue'
 import ReportsView from '../views/ReportsView.vue'
@@ -33,6 +34,11 @@ const router = createRouter({
     {
       path: '/reports',
       component: ReportsView,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/messages',
+      component: MessagesView,
       meta: { requiresAuth: true },
     },
     {

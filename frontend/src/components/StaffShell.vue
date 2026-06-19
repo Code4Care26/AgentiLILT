@@ -30,6 +30,7 @@ const logout = () => {
         <RouterLink class="nav-link" to="/events">Eventi</RouterLink>
         <RouterLink class="nav-link" to="/volunteers">Volontari</RouterLink>
         <RouterLink class="nav-link" to="/reports">Report ore</RouterLink>
+        <RouterLink class="nav-link" to="/messages">Test WhatsApp</RouterLink>
       </nav>
 
       <div>

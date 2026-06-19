@@ -62,6 +62,25 @@ class ReportSummary(BaseModel):
     active_volunteers: int
 
 
+class TestMessageRequest(BaseModel):
+    phone: str
+    message: str
+    recipient_name: Optional[str] = None
+
+
+class TestMessageRecord(BaseModel):
+    id: str
+    phone: str
+    message: str
+    recipient_name: str
+    status: str
+    sent_at: str
+
+
+class TestMessageListResponse(BaseModel):
+    items: list[TestMessageRecord]
+
+
 DEMO_TOKEN = 'demo-token'
 
 VOLUNTEERS = [
@@ -129,6 +148,28 @@ INVITATIONS = {
     ),
 }
 
+TEST_MESSAGES = [
+    TestMessageRecord(
+        id='msg-seed-1',
+        phone='+393331112233',
+        message='Ciao Giulia, questo e un messaggio di prova per verificare il flusso WhatsApp.',
+        recipient_name='Giulia Rinaldi',
+        status='sent',
+        sent_at='2026-06-19T15:00:00Z',
+    )
+]
+
+
+def _find_recipient_name(phone: str, fallback_name: Optional[str]) -> str:
+    if fallback_name:
+        return fallback_name
+
+    for volunteer in VOLUNTEERS:
+        if volunteer.phone == phone:
+            return volunteer.name
+
+    return 'Destinatario test'
+
 
 @router.post('/auth/login', response_model=LoginResponse)
 def login(payload: LoginRequest) -> LoginResponse:
@@ -183,6 +224,25 @@ def respond_to_invitation(token: str, payload: InvitationResponseRequest) -> Inv
 @router.get('/reports/hours', response_model=ReportSummary)
 def get_hours_report() -> ReportSummary:
     return ReportSummary(total_hours=24, completed_events=1, active_volunteers=2)
+
+
+@router.get('/messages/test-send', response_model=TestMessageListResponse)
+def list_test_messages() -> TestMessageListResponse:
+    return TestMessageListResponse(items=TEST_MESSAGES)
+
+
+@router.post('/messages/test-send', response_model=TestMessageRecord)
+def send_test_message(payload: TestMessageRequest) -> TestMessageRecord:
+    message = TestMessageRecord(
+        id=f'msg-{int(datetime.now(timezone.utc).timestamp())}',
+        phone=payload.phone,
+        message=payload.message,
+        recipient_name=_find_recipient_name(payload.phone, payload.recipient_name),
+        status='sent',
+        sent_at=datetime.now(timezone.utc).isoformat(),
+    )
+    TEST_MESSAGES.insert(0, message)
+    return message
 
 
 @router.get('/meta/bootstrap')
