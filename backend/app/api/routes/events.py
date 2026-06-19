@@ -9,9 +9,11 @@ from app.core.database import get_db
 from app.models.event import Event
 from app.models.event_final_volunteer import EventFinalVolunteer
 from app.models.invitation import Invitation, InvitationResponse
+from app.models.message_log import MessageLog
 from app.models.staff_user import StaffUser
 from app.schemas.event import EventCreate, EventRead
 from app.schemas.event_final_volunteer import EventFinalVolunteerRead, EventFinalVolunteerUpdate
+from app.schemas.message_log import MessageLogRead
 
 router = APIRouter()
 
@@ -75,6 +77,22 @@ def get_event(
     parsed_event_id = _parse_event_id(event_id)
     event = _get_event_or_404(db, parsed_event_id)
     return EventRead.model_validate(event)
+
+
+@router.get("/{event_id}/messages", response_model=list[MessageLogRead])
+def list_event_messages(
+    event_id: str,
+    db: Session = Depends(get_db),
+    _: StaffUser = Depends(get_current_staff),
+) -> list[MessageLogRead]:
+    parsed_event_id = _parse_event_id(event_id)
+    event = _get_event_or_404(db, parsed_event_id)
+    messages = db.scalars(
+        select(MessageLog)
+        .where(MessageLog.event_id == event.id)
+        .order_by(MessageLog.created_at.desc())
+    ).all()
+    return [MessageLogRead.model_validate(m) for m in messages]
 
 
 @router.get("/{event_id}/final-volunteers", response_model=list[EventFinalVolunteerRead])
