@@ -11,6 +11,32 @@ class VolunteerCreate(BaseModel):
     whatsapp_opt_in: bool = True
 
 
+class ContactCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=255)
+    phone: str = Field(min_length=8, max_length=32)
+    email: str = Field(max_length=255)
+    whatsapp_opt_in: bool = True
+
+
+class VolunteerImportItem(BaseModel):
+    full_name: str = Field(min_length=2, max_length=255)
+    phone_e164: str = Field(min_length=8, max_length=32)
+    email: str | None = None
+    whatsapp_opt_in: bool = True
+
+
+
+class VolunteerImportRequest(BaseModel):
+    volunteers: list[VolunteerImportItem] = Field(min_length=1, max_length=5000)
+
+
+class VolunteerImportSkipped(BaseModel):
+    index: int
+    full_name: str
+    phone_e164: str
+    reason: str
+
+
 class VolunteerRead(BaseModel):
     id: uuid.UUID
     full_name: str
@@ -21,3 +47,9 @@ class VolunteerRead(BaseModel):
     updated_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class VolunteerImportResult(BaseModel):
+    created: list[VolunteerRead]
+    updated: list[VolunteerRead]
+    skipped: list[VolunteerImportSkipped]
