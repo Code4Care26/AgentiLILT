@@ -15,7 +15,9 @@ META_WHATSAPP_API_VERSION = "v25.0"
 
 
 class WhatsAppService:
-    def build_text_message_request(self, to: str, message: str) -> MetaWhatsAppApiRequest:
+    def build_text_message_request(
+        self, to: str, message: str
+    ) -> MetaWhatsAppApiRequest:
         url = f"https://graph.facebook.com/{META_WHATSAPP_API_VERSION}/{settings.whatsapp_phone_number_id}/messages"
         payload = MetaWhatsAppMessagePayload(
             messaging_product="whatsapp",
@@ -33,12 +35,18 @@ class WhatsAppService:
     def send_text_messages(
         self,
         messages: list[WhatsAppMessageCreate],
-    ) -> list[tuple[WhatsAppMessageCreate, MetaWhatsAppApiRequest, MetaWhatsAppApiResponse]]:
+    ) -> list[
+        tuple[WhatsAppMessageCreate, MetaWhatsAppApiRequest, MetaWhatsAppApiResponse]
+    ]:
         headers = {
             "Authorization": f"Bearer {settings.whatsapp_access_token}",
             "Content-Type": "application/json",
         }
-        sent_messages: list[tuple[WhatsAppMessageCreate, MetaWhatsAppApiRequest, MetaWhatsAppApiResponse]] = []
+        sent_messages: list[
+            tuple[
+                WhatsAppMessageCreate, MetaWhatsAppApiRequest, MetaWhatsAppApiResponse
+            ]
+        ] = []
 
         for message in messages:
             request = self.build_text_message_request(message.to, message.message)

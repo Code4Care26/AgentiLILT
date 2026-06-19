@@ -1,13 +1,21 @@
+import uuid
+
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_staff
 from app.core.database import get_db
+from app.models.event import Event
+from app.models.event_assignment import EventAssignment
 from app.models.staff_user import StaffUser
 from app.models.volunteer import Volunteer
 from app.schemas.volunteer import (
     ContactCreate,
+    VolunteerCreate,
+    VolunteerDetailRead,
+    VolunteerGroupAssignRequest,
+    VolunteerGroupSummary,
     VolunteerImportRequest,
     VolunteerImportResult,
     VolunteerImportSkipped,
@@ -15,6 +23,78 @@ from app.schemas.volunteer import (
 )
 
 router = APIRouter()
+
+
+def _parse_volunteer_id(volunteer_id: str) -> uuid.UUID:
+    try:
+        return uuid.UUID(volunteer_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid volunteer id") from exc
+
+
+def _parse_event_id(event_id: str) -> uuid.UUID:
+    try:
+        return uuid.UUID(event_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid event id") from exc
+
+
+def _build_volunteer_detail(db: Session, volunteer: Volunteer) -> VolunteerDetailRead:
+    all_events = db.scalars(select(Event).order_by(Event.starts_at.desc())).all()
+    selected_counts = {
+        event_id: count
+        for event_id, count in db.execute(
+            select(EventAssignment.event_id, func.count(EventAssignment.id))
+            .group_by(EventAssignment.event_id)
+        ).all()
+    }
+
+    associated_event_ids = set(
+        db.scalars(
+            select(EventAssignment.event_id).where(EventAssignment.volunteer_id == volunteer.id)
+        ).all()
+    )
+    associated_events = [event for event in all_events if event.id in associated_event_ids]
+
+    associated_groups: list[VolunteerGroupSummary] = []
+    available_groups: list[VolunteerGroupSummary] = []
+    for event in all_events:
+        selected_count = int(selected_counts.get(event.id, 0))
+        is_full = selected_count >= event.slots_needed
+        has_time_conflict = any(
+            assigned_event.id != event.id
+            and event.starts_at < assigned_event.ends_at
+            and event.ends_at > assigned_event.starts_at
+            for assigned_event in associated_events
+        )
+        unavailable_reason = None
+        if is_full:
+            unavailable_reason = "Evento pieno"
+        elif has_time_conflict:
+            unavailable_reason = "Orario gia occupato"
+
+        summary = VolunteerGroupSummary(
+            event_id=event.id,
+            title=event.title,
+            location=event.location,
+            starts_at=event.starts_at,
+            ends_at=event.ends_at,
+            status=event.status.value,
+            slots_needed=event.slots_needed,
+            selected_count=selected_count,
+            is_assignable=unavailable_reason is None,
+            unavailable_reason=unavailable_reason,
+        )
+        if event.id in associated_event_ids:
+            associated_groups.append(summary)
+        else:
+            available_groups.append(summary)
+
+    return VolunteerDetailRead(
+        volunteer=VolunteerRead.model_validate(volunteer),
+        associated_groups=associated_groups,
+        available_groups=available_groups,
+    )
 
 
 @router.post("", response_model=VolunteerRead, status_code=status.HTTP_201_CREATED)
@@ -49,6 +129,76 @@ def list_volunteers(
 ) -> list[VolunteerRead]:
     volunteers = db.scalars(select(Volunteer).order_by(Volunteer.created_at.desc())).all()
     return [VolunteerRead.model_validate(v) for v in volunteers]
+
+
+@router.get("/{volunteer_id}/detail", response_model=VolunteerDetailRead)
+def get_volunteer_detail(
+    volunteer_id: str,
+    db: Session = Depends(get_db),
+    _: StaffUser = Depends(get_current_staff),
+) -> VolunteerDetailRead:
+    parsed_volunteer_id = _parse_volunteer_id(volunteer_id)
+    volunteer = db.get(Volunteer, parsed_volunteer_id)
+    if not volunteer:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Volunteer not found")
+
+    return _build_volunteer_detail(db, volunteer)
+
+
+@router.post("/{volunteer_id}/groups", response_model=VolunteerDetailRead)
+def assign_group_to_volunteer(
+    volunteer_id: str,
+    payload: VolunteerGroupAssignRequest,
+    db: Session = Depends(get_db),
+    _: StaffUser = Depends(get_current_staff),
+) -> VolunteerDetailRead:
+    parsed_volunteer_id = _parse_volunteer_id(volunteer_id)
+    parsed_event_id = _parse_event_id(payload.event_id)
+
+    volunteer = db.get(Volunteer, parsed_volunteer_id)
+    if not volunteer:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Volunteer not found")
+
+    event = db.get(Event, parsed_event_id)
+    if not event:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Event not found")
+
+    existing_selection = db.scalar(
+        select(EventAssignment).where(
+            EventAssignment.event_id == event.id,
+            EventAssignment.volunteer_id == volunteer.id,
+        )
+    )
+    if existing_selection:
+        return _build_volunteer_detail(db, volunteer)
+
+    selected_count = db.scalar(
+        select(func.count(EventAssignment.id)).where(EventAssignment.event_id == event.id)
+    )
+    if (selected_count or 0) >= event.slots_needed:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="The selected group is already full")
+
+    conflicting_event = db.scalar(
+        select(Event)
+        .join(EventAssignment, EventAssignment.event_id == Event.id)
+        .where(
+            EventAssignment.volunteer_id == volunteer.id,
+            Event.id != event.id,
+            Event.starts_at < event.ends_at,
+            Event.ends_at > event.starts_at,
+        )
+    )
+    if conflicting_event:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Volunteer is already assigned to another event in the same time slot",
+        )
+
+    selection = EventAssignment(event_id=event.id, volunteer_id=volunteer.id)
+    db.add(selection)
+    db.commit()
+
+    return _build_volunteer_detail(db, volunteer)
 
 
 @router.post("/import", response_model=VolunteerImportResult)

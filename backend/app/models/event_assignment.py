@@ -8,9 +8,9 @@ from app.core.database import Base
 from app.models.mixins import TimestampMixin
 
 
-class EventFinalVolunteer(TimestampMixin, Base):
-    __tablename__ = "event_final_volunteers"
-    __table_args__ = (UniqueConstraint("event_id", "volunteer_id", name="uq_event_final_volunteer"),)
+class EventAssignment(TimestampMixin, Base):
+    __tablename__ = "event_assignments"
+    __table_args__ = (UniqueConstraint("event_id", "volunteer_id", name="uq_event_assignment"),)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     event_id: Mapped[uuid.UUID] = mapped_column(
@@ -20,5 +20,5 @@ class EventFinalVolunteer(TimestampMixin, Base):
         UUID(as_uuid=True), ForeignKey("volunteers.id", ondelete="CASCADE"), nullable=False
     )
 
-    event = relationship("Event", back_populates="final_volunteers")
-    volunteer = relationship("Volunteer", back_populates="final_event_selections")
+    event = relationship("Event", back_populates="assignments")
+    volunteer = relationship("Volunteer", back_populates="assignments")

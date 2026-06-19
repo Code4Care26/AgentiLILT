@@ -53,3 +53,26 @@ class VolunteerImportResult(BaseModel):
     created: list[VolunteerRead]
     updated: list[VolunteerRead]
     skipped: list[VolunteerImportSkipped]
+
+
+class VolunteerGroupSummary(BaseModel):
+    event_id: uuid.UUID
+    title: str
+    location: str
+    starts_at: datetime
+    ends_at: datetime
+    status: str
+    slots_needed: int
+    selected_count: int
+    is_assignable: bool = True
+    unavailable_reason: str | None = None
+
+
+class VolunteerDetailRead(BaseModel):
+    volunteer: VolunteerRead
+    associated_groups: list[VolunteerGroupSummary]
+    available_groups: list[VolunteerGroupSummary]
+
+
+class VolunteerGroupAssignRequest(BaseModel):
+    event_id: str
