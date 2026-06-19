@@ -71,6 +71,7 @@ const errorMessage = ref('')
 const successMessage = ref('')
 const isAddContactFormVisible = ref(false)
 const isContactSubmitting = ref(false)
+const editingContactId = ref<string | null>(null)
 const participationFilter = ref<ParticipationFilter>('all')
 const whatsappFilter = ref<WhatsappFilter>('all')
 const searchQuery = ref('')
@@ -82,9 +83,7 @@ const contactForm = reactive({
   whatsapp_opt_in: true,
 })
 
-const toggleAddContactForm = () => {
-  isAddContactFormVisible.value = !isAddContactFormVisible.value
-}
+const isEditingContact = computed(() => editingContactId.value !== null)
 
 const importMessage = ref('')
 
@@ -528,28 +527,59 @@ const resetContactForm = () => {
   contactForm.whatsapp_opt_in = true
 }
 
-const createContact = async () => {
+const openAddContactForm = () => {
+  editingContactId.value = null
+  resetContactForm()
+  errorMessage.value = ''
+  successMessage.value = ''
+  isAddContactFormVisible.value = true
+}
+
+const openEditContactForm = (volunteer: Volunteer) => {
+  editingContactId.value = volunteer.id
+  contactForm.full_name = volunteer.full_name
+  contactForm.phone = volunteer.phone_e164
+  contactForm.email = volunteer.email ?? ''
+  contactForm.whatsapp_opt_in = volunteer.whatsapp_opt_in
+  errorMessage.value = ''
+  successMessage.value = ''
+  isAddContactFormVisible.value = true
+}
+
+const closeContactForm = () => {
+  editingContactId.value = null
+  resetContactForm()
+  isAddContactFormVisible.value = false
+}
+
+const submitContactForm = async () => {
   isContactSubmitting.value = true
   errorMessage.value = ''
   successMessage.value = ''
 
   try {
-    await client.post<Volunteer>('/volunteers', {
+    const payload = {
       name: contactForm.full_name.trim(),
       phone: normalizePhone(contactForm.phone),
       email: contactForm.email.trim(),
       whatsapp_opt_in: contactForm.whatsapp_opt_in,
-    })
+    }
 
-    successMessage.value = 'Contatto aggiunto con successo.'
-    resetContactForm()
-    isAddContactFormVisible.value = false
+    if (editingContactId.value) {
+      await client.put<Volunteer>(`/volunteers/${editingContactId.value}`, payload)
+      successMessage.value = 'Contatto aggiornato con successo.'
+    } else {
+      await client.post<Volunteer>('/volunteers', payload)
+      successMessage.value = 'Contatto aggiunto con successo.'
+    }
+
+    closeContactForm()
     await loadVolunteers()
   } catch (error) {
     if (axios.isAxiosError(error)) {
-      errorMessage.value = error.response?.data?.detail ?? 'Errore durante la creazione del contatto'
+      errorMessage.value = error.response?.data?.detail ?? 'Errore durante il salvataggio del contatto'
     } else {
-      errorMessage.value = 'Errore durante la creazione del contatto'
+      errorMessage.value = 'Errore durante il salvataggio del contatto'
     }
   } finally {
     isContactSubmitting.value = false
@@ -587,7 +617,7 @@ onMounted(() => {
           <strong>Elenco contatti</strong>
           <div class="header-actions">
             <span class="muted">{{ isLoading ? 'Caricamento...' : `${volunteers.length} contatti` }}</span>
-            <button class="secondary-button" type="button" @click="toggleAddContactForm">
+            <button class="secondary-button" type="button" @click="openAddContactForm">
               Aggiungi Contatto
             </button>
             <button type="button" class="import-button" @click="triggerFilePicker">
@@ -608,7 +638,11 @@ onMounted(() => {
         <p v-if="successMessage" class="success-text">{{ successMessage }}</p>
         <p v-if="importMessage" class="success-text">{{ importMessage }}</p>
 
-        <form v-if="isAddContactFormVisible" class="auth-form" @submit.prevent="createContact">
+        <form v-if="isAddContactFormVisible && !isEditingContact" class="auth-form" @submit.prevent="submitContactForm">
+          <div class="form-title-row">
+            <strong>{{ isEditingContact ? 'Modifica contatto' : 'Aggiungi contatto' }}</strong>
+          </div>
+
           <label class="field">
             <span>Full name</span>
             <input v-model="contactForm.full_name" type="text" placeholder="Nome e cognome" required />
@@ -633,9 +667,9 @@ onMounted(() => {
           </label>
 
           <div class="modal-actions preview-actions">
-            <button type="button" class="ghost-button" @click="toggleAddContactForm">Annulla</button>
+            <button type="button" class="ghost-button" @click="closeContactForm">Annulla</button>
             <button class="import-button" type="submit" :disabled="isContactSubmitting">
-              {{ isContactSubmitting ? 'Salvataggio...' : 'Salva contatto' }}
+              {{ isContactSubmitting ? 'Salvataggio...' : isEditingContact ? 'Aggiorna contatto' : 'Salva contatto' }}
             </button>
           </div>
         </form>
@@ -682,35 +716,90 @@ onMounted(() => {
             <span class="volunteer-col-center volunteer-col-hours">Ore</span>
             <span>Ultimo evento</span>
             <span class="volunteer-col-state">WhatsApp</span>
+            <span class="volunteer-actions-head">Azioni</span>
           </div>
 
-          <button
-            v-for="volunteer in filteredVolunteers"
-            :key="volunteer.id"
-            class="volunteer-trow"
-            type="button"
-            @click="openVolunteerModal(volunteer)"
-          >
-            <span class="volunteer-identity">
-              <strong>{{ volunteer.full_name }}</strong>
-              <span class="muted text-xs">Inserito {{ formatDate(volunteer.created_at) }}</span>
-            </span>
-            <span class="volunteer-contact">
-              {{ volunteer.phone_e164 }}
-              <span class="muted text-xs">{{ volunteer.email || 'Email non disponibile' }}</span>
-            </span>
-            <span class="volunteer-col-center volunteer-col-events">{{ volunteer.assignment_count }}</span>
-            <span class="volunteer-col-center volunteer-col-hours">{{ formatHours(volunteer.volunteered_hours) }}</span>
-            <span class="volunteer-last-event">
-              {{ volunteer.last_event_title || 'Nessun evento' }}
-              <span v-if="volunteer.last_event_at" class="muted text-xs">{{ formatDate(volunteer.last_event_at) }}</span>
-            </span>
-            <span class="volunteer-col-state">
-              <span class="pill" :class="volunteer.whatsapp_opt_in ? 'pill--success' : 'pill--danger'">
-                {{ volunteer.whatsapp_opt_in ? 'Attivo' : 'Non attivo' }}
+          <template v-for="volunteer in filteredVolunteers" :key="volunteer.id">
+            <div
+              class="volunteer-trow"
+              role="button"
+              tabindex="0"
+              @click="openVolunteerModal(volunteer)"
+              @keydown.enter="openVolunteerModal(volunteer)"
+              @keydown.space.prevent="openVolunteerModal(volunteer)"
+            >
+              <span class="volunteer-identity">
+                <strong>{{ volunteer.full_name }}</strong>
+                <span class="muted text-xs">Inserito {{ formatDate(volunteer.created_at) }}</span>
               </span>
-            </span>
-          </button>
+              <span class="volunteer-contact">
+                {{ volunteer.phone_e164 }}
+                <span class="muted text-xs">{{ volunteer.email || 'Email non disponibile' }}</span>
+              </span>
+              <span class="volunteer-col-center volunteer-col-events">{{ volunteer.assignment_count }}</span>
+              <span class="volunteer-col-center volunteer-col-hours">{{ formatHours(volunteer.volunteered_hours) }}</span>
+              <span class="volunteer-last-event">
+                {{ volunteer.last_event_title || 'Nessun evento' }}
+                <span v-if="volunteer.last_event_at" class="muted text-xs">{{ formatDate(volunteer.last_event_at) }}</span>
+              </span>
+              <span class="volunteer-col-state">
+                <span class="pill" :class="volunteer.whatsapp_opt_in ? 'pill--success' : 'pill--danger'">
+                  {{ volunteer.whatsapp_opt_in ? 'Attivo' : 'Non attivo' }}
+                </span>
+              </span>
+              <span class="volunteer-actions">
+                <button
+                  type="button"
+                  class="secondary-button"
+                  @click.stop="openEditContactForm(volunteer)"
+                  @keydown.enter.stop
+                  @keydown.space.stop
+                >
+                  Modifica
+                </button>
+              </span>
+            </div>
+
+            <form
+              v-if="editingContactId === volunteer.id"
+              class="auth-form inline-contact-form"
+              @submit.prevent="submitContactForm"
+            >
+              <div class="form-title-row">
+                <strong>Modifica contatto</strong>
+              </div>
+
+              <label class="field">
+                <span>Full name</span>
+                <input v-model="contactForm.full_name" type="text" placeholder="Nome e cognome" required />
+              </label>
+
+              <label class="field">
+                <span>Phone</span>
+                <input v-model="contactForm.phone" type="text" placeholder="Numero WhatsApp" required />
+              </label>
+
+              <label class="field">
+                <span>Email</span>
+                <input v-model="contactForm.email" type="text" placeholder="email@example.com" />
+              </label>
+
+              <label class="switch-field">
+                <span>WhatsApp opt in</span>
+                <input v-model="contactForm.whatsapp_opt_in" type="checkbox" />
+                <span class="switch-track" aria-hidden="true">
+                  <span class="switch-thumb"></span>
+                </span>
+              </label>
+
+              <div class="modal-actions preview-actions">
+                <button type="button" class="ghost-button" @click="closeContactForm">Annulla</button>
+                <button class="import-button" type="submit" :disabled="isContactSubmitting">
+                  {{ isContactSubmitting ? 'Salvataggio...' : 'Aggiorna contatto' }}
+                </button>
+              </div>
+            </form>
+          </template>
         </div>
 
         <div v-else class="empty-state">
@@ -930,6 +1019,18 @@ onMounted(() => {
   margin-top: 0.5rem;
 }
 
+.form-title-row {
+  font-size: 0.9rem;
+  color: var(--ink);
+}
+
+.inline-contact-form {
+  margin: 0;
+  padding: 0.9rem 1rem 1rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
 .volunteer-filter-bar {
   margin-top: 1rem;
 }
@@ -945,7 +1046,7 @@ onMounted(() => {
 .volunteer-thead,
 .volunteer-trow {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1.35fr) 70px 70px minmax(0, 1.15fr) 120px;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1.35fr) 70px 70px minmax(0, 1.15fr) 120px 96px;
   align-items: center;
   gap: 0.75rem;
   padding: 0.65rem 1rem;
@@ -1014,6 +1115,17 @@ onMounted(() => {
 .volunteer-col-state {
   display: flex;
   justify-content: flex-end;
+}
+
+.volunteer-actions-head,
+.volunteer-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.volunteer-actions .secondary-button {
+  padding: 0.32rem 0.58rem;
+  font-size: 0.78rem;
 }
 
 .preview-modal {
@@ -1164,7 +1276,8 @@ onMounted(() => {
       'identity state'
       'contact contact'
       'events hours'
-      'last last';
+      'last last'
+      'actions actions';
     row-gap: 0.4rem;
   }
 
@@ -1204,6 +1317,11 @@ onMounted(() => {
 
   .volunteer-last-event {
     grid-area: last;
+  }
+
+  .volunteer-actions {
+    grid-area: actions;
+    justify-content: flex-start;
   }
 }
 </style>
