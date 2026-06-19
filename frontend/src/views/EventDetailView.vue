@@ -107,6 +107,61 @@ const toggleVolunteer = (id: string) => {
   }
 }
 
+// ── Message composer ──────────────────────────────────────────────────────────
+
+const DEFAULT_TEMPLATE = `Ciao {nome}! 👋
+
+Ti scriviamo da LILT per invitarti a partecipare come volontario a:
+
+📍 {titolo}
+📅 {data}
+🕐 {orario}
+📌 {luogo}
+
+Hai disponibilità? Clicca qui per confermare la tua partecipazione:
+{link}
+
+Grazie mille! 🙏
+— Staff LILT`
+
+const messageTemplate = ref(DEFAULT_TEMPLATE)
+const previewVolunteerId = ref<string | null>(null)
+
+const previewVolunteer = () => {
+  const id = previewVolunteerId.value
+  if (id) return volunteers.value.find((v) => v.id === id) ?? null
+  // fall back to first selected, then first available
+  const firstSelected = [...selectedVolunteerIds.value][0]
+  if (firstSelected) return volunteers.value.find((v) => v.id === firstSelected) ?? null
+  return uninvitedVolunteers()[0] ?? null
+}
+
+const buildMessage = (vol: { full_name: string }, responseUrl: string) => {
+  if (!event.value) return messageTemplate.value
+  const date = new Date(event.value.starts_at).toLocaleDateString('it-IT', {
+    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+  })
+  const startTime = new Date(event.value.starts_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })
+  const endTime = new Date(event.value.ends_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })
+  return messageTemplate.value
+    .replace(/{nome}/g, vol.full_name.split(' ')[0])
+    .replace(/{titolo}/g, event.value.title)
+    .replace(/{data}/g, date)
+    .replace(/{orario}/g, `${startTime} – ${endTime}`)
+    .replace(/{luogo}/g, event.value.location)
+    .replace(/{link}/g, responseUrl)
+}
+
+const previewMessage = () => {
+  const vol = previewVolunteer()
+  if (!vol) return messageTemplate.value
+  return buildMessage(vol, `https://tuosito.it/r/PREVIEW_TOKEN`)
+}
+
+const resetTemplate = () => {
+  messageTemplate.value = DEFAULT_TEMPLATE
+}
+
 const loadEvent = async () => {
   isLoadingEvent.value = true
   eventError.value = ''
@@ -169,6 +224,58 @@ const sendInvitations = async () => {
   } finally {
     isSendingInvitations.value = false
   }
+}
+
+// ── Custom message to invited volunteers ─────────────────────────────────────
+
+const customMsgSelectedIds = ref<Set<string>>(new Set())
+const customMsgText = ref('')
+const customMsgPreviewId = ref<string | null>(null)
+const customMsgCopied = ref(false)
+
+const invitedVolunteers = () =>
+  invitations.value.map((inv) => volunteers.value.find((v) => v.id === inv.volunteer_id)).filter(Boolean) as typeof volunteers.value
+
+const toggleCustomMsg = (id: string) => {
+  if (customMsgSelectedIds.value.has(id)) {
+    customMsgSelectedIds.value.delete(id)
+  } else {
+    customMsgSelectedIds.value.add(id)
+  }
+}
+
+const customMsgPreviewVolunteer = () => {
+  if (customMsgPreviewId.value) return volunteers.value.find((v) => v.id === customMsgPreviewId.value) ?? null
+  const first = [...customMsgSelectedIds.value][0]
+  if (first) return volunteers.value.find((v) => v.id === first) ?? null
+  return invitedVolunteers()[0] ?? null
+}
+
+const customMsgRendered = () => {
+  const vol = customMsgPreviewVolunteer()
+  if (!vol || !customMsgText.value) return customMsgText.value
+  return customMsgText.value
+    .replace(/{nome}/g, vol.full_name.split(' ')[0])
+    .replace(/{cognome}/g, vol.full_name.split(' ').slice(1).join(' '))
+    .replace(/{titolo}/g, event.value?.title ?? '')
+    .replace(/{luogo}/g, event.value?.location ?? '')
+}
+
+const copyCustomMsg = async () => {
+  const vol = customMsgPreviewVolunteer()
+  if (!vol) return
+  const text = customMsgRendered()
+  await navigator.clipboard.writeText(text)
+  customMsgCopied.value = true
+  setTimeout(() => { customMsgCopied.value = false }, 2000)
+}
+
+const selectAllInvited = () => {
+  invitedVolunteers().forEach((v) => customMsgSelectedIds.value.add(v.id))
+}
+
+const clearCustomMsgSelection = () => {
+  customMsgSelectedIds.value.clear()
 }
 
 onMounted(async () => {
@@ -253,50 +360,186 @@ onMounted(async () => {
         </p>
       </section>
 
-      <!-- Invite volunteers -->
+      <!-- Custom message to invited volunteers -->
       <section class="list-card detail-card detail-card--full">
         <div class="section-header">
-          <strong>Invita volontari</strong>
+          <strong>Messaggio personalizzato</strong>
+          <div style="display:flex;gap:0.5rem;align-items:center">
+            <span v-if="customMsgSelectedIds.size > 0" class="pill">{{ customMsgSelectedIds.size }} destinatari</span>
+            <button class="ghost-button" style="font-size:0.78rem;padding:0.25rem 0.6rem" type="button" @click="selectAllInvited">Seleziona tutti</button>
+            <button v-if="customMsgSelectedIds.size > 0" class="ghost-button" style="font-size:0.78rem;padding:0.25rem 0.6rem" type="button" @click="clearCustomMsgSelection">Deseleziona</button>
+          </div>
+        </div>
+
+        <div class="composer-grid" style="margin-top:1rem">
+          <!-- Left: invited volunteer picker -->
+          <div class="composer-volunteers">
+            <p class="composer-label">Volontari invitati</p>
+            <p v-if="invitedVolunteers().length === 0" class="muted" style="font-size:0.88rem;margin-top:0.5rem">
+              Nessun volontario invitato ancora.
+            </p>
+            <ul v-else class="list">
+              <li
+                v-for="vol in invitedVolunteers()"
+                :key="vol.id"
+                class="volunteer-row"
+                :class="{ selected: customMsgSelectedIds.has(vol.id) }"
+                @click="toggleCustomMsg(vol.id); customMsgPreviewId = vol.id"
+              >
+                <div>
+                  <strong>{{ vol.full_name }}</strong>
+                  <p class="muted" style="font-size:0.82rem">{{ vol.phone_e164 }}</p>
+                </div>
+                <div style="display:flex;align-items:center;gap:0.5rem">
+                  <span
+                    :class="['pill', responseColors[invitations.find(i => i.volunteer_id === vol.id)?.response ?? 'pending']]"
+                    style="font-size:0.7rem"
+                  >
+                    {{ responseLabelMap[invitations.find(i => i.volunteer_id === vol.id)?.response ?? 'pending'] }}
+                  </span>
+                  <span class="check-mark">{{ customMsgSelectedIds.has(vol.id) ? '✓' : '' }}</span>
+                </div>
+              </li>
+            </ul>
+          </div>
+
+          <!-- Middle: message editor -->
+          <div class="composer-editor">
+            <p class="composer-label" style="margin-bottom:0.5rem">Messaggio</p>
+            <textarea
+              v-model="customMsgText"
+              class="message-editor"
+              rows="14"
+              placeholder="Scrivi qui il tuo messaggio personalizzato…&#10;&#10;Usa {nome}, {cognome}, {titolo}, {luogo} per personalizzarlo."
+            />
+            <p class="composer-hint">
+              Variabili: <code>{nome}</code> <code>{cognome}</code> <code>{titolo}</code> <code>{luogo}</code>
+            </p>
+          </div>
+
+          <!-- Right: preview + copy -->
+          <div class="composer-preview">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem">
+              <p class="composer-label">Anteprima</p>
+              <select
+                v-if="invitedVolunteers().length"
+                v-model="customMsgPreviewId"
+                class="input-like"
+                style="font-size:0.78rem;padding:0.2rem 0.5rem;border-radius:6px"
+              >
+                <option :value="null">— primo selezionato —</option>
+                <option v-for="vol in invitedVolunteers()" :key="vol.id" :value="vol.id">
+                  {{ vol.full_name }}
+                </option>
+              </select>
+            </div>
+            <div class="wa-bubble-wrap">
+              <div class="wa-bubble">
+                <pre class="wa-text">{{ customMsgRendered() || 'Il messaggio apparirà qui…' }}</pre>
+              </div>
+            </div>
+
+            <div style="margin-top:0.85rem;display:flex;gap:0.5rem;flex-wrap:wrap">
+              <button
+                class="primary-button"
+                type="button"
+                :disabled="!customMsgText || customMsgSelectedIds.size === 0"
+                @click="copyCustomMsg"
+              >
+                {{ customMsgCopied ? '✓ Copiato!' : '📋 Copia testo' }}
+              </button>
+              <p class="muted" style="font-size:0.78rem;align-self:center">
+                Seleziona un volontario per copiare il messaggio personalizzato
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Invite volunteers + message composer -->
+      <section class="list-card detail-card detail-card--full">
+        <div class="section-header">
+          <strong>Componi messaggio di invito</strong>
           <span v-if="selectedVolunteerIds.size > 0" class="pill">{{ selectedVolunteerIds.size }} selezionati</span>
         </div>
 
-        <p v-if="isLoadingVolunteers" class="muted" style="margin-top:0.85rem;font-size:0.88rem">Caricamento volontari…</p>
+        <div class="composer-grid">
+          <!-- Left: volunteer picker -->
+          <div class="composer-volunteers">
+            <p class="composer-label">Seleziona volontari</p>
+            <p v-if="isLoadingVolunteers" class="muted" style="font-size:0.88rem">Caricamento…</p>
+            <ul v-else-if="uninvitedVolunteers().length" class="list">
+              <li
+                v-for="vol in uninvitedVolunteers()"
+                :key="vol.id"
+                class="volunteer-row"
+                :class="{ selected: selectedVolunteerIds.has(vol.id) }"
+                @click="toggleVolunteer(vol.id); previewVolunteerId = vol.id"
+              >
+                <div>
+                  <strong>{{ vol.full_name }}</strong>
+                  <p class="muted" style="font-size:0.82rem">{{ vol.phone_e164 }}</p>
+                </div>
+                <div style="display:flex;align-items:center;gap:0.5rem">
+                  <span v-if="vol.whatsapp_opt_in" class="pill pill--success" style="font-size:0.7rem">WA</span>
+                  <span class="check-mark">{{ selectedVolunteerIds.has(vol.id) ? '✓' : '' }}</span>
+                </div>
+              </li>
+            </ul>
+            <p v-else-if="!isLoadingVolunteers" class="muted" style="font-size:0.88rem;margin-top:0.75rem">
+              Tutti i volontari sono già stati invitati.
+            </p>
+          </div>
 
-        <ul v-else-if="uninvitedVolunteers().length" class="list">
-          <li
-            v-for="vol in uninvitedVolunteers()"
-            :key="vol.id"
-            class="volunteer-row"
-            :class="{ selected: selectedVolunteerIds.has(vol.id) }"
-            @click="toggleVolunteer(vol.id)"
-          >
-            <div>
-              <strong>{{ vol.full_name }}</strong>
-              <p class="muted">{{ vol.phone_e164 }}</p>
+          <!-- Middle: template editor -->
+          <div class="composer-editor">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem">
+              <p class="composer-label">Modello messaggio</p>
+              <button class="ghost-button" style="font-size:0.78rem;padding:0.25rem 0.6rem" type="button" @click="resetTemplate">↺ Ripristina</button>
             </div>
-            <div style="display:flex;align-items:center;gap:0.5rem">
-              <span v-if="vol.whatsapp_opt_in" class="pill pill--success" style="font-size:0.7rem">WhatsApp</span>
-              <span class="check-mark">{{ selectedVolunteerIds.has(vol.id) ? '✓' : '' }}</span>
-            </div>
-          </li>
-        </ul>
+            <textarea v-model="messageTemplate" class="message-editor" rows="14" />
+            <p class="composer-hint">
+              Variabili: <code>{nome}</code> <code>{titolo}</code> <code>{data}</code> <code>{orario}</code> <code>{luogo}</code> <code>{link}</code>
+            </p>
+          </div>
 
-        <p v-else-if="!isLoadingVolunteers" class="muted" style="margin-top:0.85rem;font-size:0.88rem">
-          Tutti i volontari sono già stati invitati.
-        </p>
+          <!-- Right: live preview -->
+          <div class="composer-preview">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem">
+              <p class="composer-label">Anteprima WhatsApp</p>
+              <select
+                v-if="uninvitedVolunteers().length"
+                v-model="previewVolunteerId"
+                class="input-like"
+                style="font-size:0.78rem;padding:0.2rem 0.5rem;border-radius:6px"
+              >
+                <option :value="null">— primo disponibile —</option>
+                <option v-for="vol in uninvitedVolunteers()" :key="vol.id" :value="vol.id">
+                  {{ vol.full_name }}
+                </option>
+              </select>
+            </div>
+            <div class="wa-bubble-wrap">
+              <div class="wa-bubble">
+                <pre class="wa-text">{{ previewMessage() }}</pre>
+              </div>
+            </div>
+          </div>
+        </div>
 
         <p v-if="inviteSuccess" class="pill page-feedback" style="margin-top:0.85rem">{{ inviteSuccess }}</p>
         <p v-if="inviteError" class="error-text page-feedback" style="margin-top:0.85rem">{{ inviteError }}</p>
 
-        <div style="margin-top:1rem">
+        <div style="margin-top:1rem;display:flex;gap:0.75rem;align-items:center">
           <button
             class="primary-button"
             type="button"
             :disabled="selectedVolunteerIds.size === 0 || isSendingInvitations"
             @click="sendInvitations"
           >
-            {{ isSendingInvitations ? 'Invio in corso…' : 'Invia inviti' }}
+            {{ isSendingInvitations ? 'Invio in corso…' : `Invia ${selectedVolunteerIds.size || ''} invito/i` }}
           </button>
+          <span v-if="selectedVolunteerIds.size === 0" class="muted" style="font-size:0.82rem">Seleziona almeno un volontario</span>
         </div>
       </section>
     </div>

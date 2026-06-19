@@ -22,7 +22,7 @@ const logout = () => {
   <div class="staff-shell page-shell">
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-mark" aria-hidden="true"></div>
+        <img src="/logo.png" alt="LILT" class="brand-logo" aria-hidden="true" />
         <strong>LILT Volontari</strong>
         <small>Bootstrap operativo per hackathon</small>
       </div>
