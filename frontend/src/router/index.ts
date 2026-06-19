@@ -8,6 +8,7 @@ import VolunteersView from '../views/VolunteersView.vue'
 import ReportsView from '../views/ReportsView.vue'
 import ReplyView from '../views/ReplyView.vue'
 import NotFoundView from '../views/NotFoundView.vue'
+import AdminView from '../views/AdminView.vue'
 import { pinia } from '../stores'
 import { useAuthStore } from '../stores/auth'
 
@@ -45,6 +46,11 @@ const router = createRouter({
         {
             path: '/messages',
             component: MessagesView,
+            meta: { requiresAuth: true },
+        },
+        {
+            path: '/admin',
+            component: AdminView,
             meta: { requiresAuth: true },
         },
         {
