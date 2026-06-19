@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import axios from 'axios'
-import { onMounted, reactive, ref } from 'vue'
+import { reactive, ref } from 'vue'
 
 import client from '../api/client'
 import StaffShell from '../components/StaffShell.vue'
@@ -14,8 +14,14 @@ type TestMessageRecord = {
   sent_at: string
 }
 
-type TestMessageListResponse = {
-  items: TestMessageRecord[]
+type WhatsAppMessageResponse = {
+  received: boolean
+  message: string
+  meta_request: {
+    payload: {
+      to: string
+    }
+  }
 }
 
 const form = reactive({
@@ -25,27 +31,9 @@ const form = reactive({
 })
 
 const isSubmitting = ref(false)
-const isLoading = ref(false)
 const errorMessage = ref('')
 const successMessage = ref('')
 const messages = ref<TestMessageRecord[]>([])
-
-const loadMessages = async () => {
-  isLoading.value = true
-
-  try {
-    const response = await client.get<TestMessageListResponse>('/messages/test-send')
-    messages.value = response.data.items
-  } catch (error) {
-    if (axios.isAxiosError(error)) {
-      errorMessage.value = error.response?.data?.detail ?? 'Impossibile caricare gli invii recenti'
-    } else {
-      errorMessage.value = 'Impossibile caricare gli invii recenti'
-    }
-  } finally {
-    isLoading.value = false
-  }
-}
 
 const submit = async () => {
   isSubmitting.value = true
@@ -53,8 +41,18 @@ const submit = async () => {
   successMessage.value = ''
 
   try {
-    const response = await client.post<TestMessageRecord>('/messages/test-send', form)
-    messages.value = [response.data, ...messages.value]
+    const response = await client.post<WhatsAppMessageResponse>('/whatsapp/message', {
+      to: form.phone,
+      message: form.message,
+    })
+    messages.value = [{
+      id: `msg-${Date.now()}`,
+      phone: response.data.meta_request.payload.to,
+      recipient_name: form.recipient_name || 'Destinatario test',
+      message: response.data.message,
+      status: response.data.received ? 'received' : 'failed',
+      sent_at: new Date().toISOString(),
+    }, ...messages.value]
     successMessage.value = 'Messaggio inviato con successo'
     form.message = 'Ciao! Questo e un messaggio WhatsApp di prova inviato dalla dashboard staff LILT.'
   } catch (error) {
@@ -67,10 +65,6 @@ const submit = async () => {
     isSubmitting.value = false
   }
 }
-
-onMounted(() => {
-  void loadMessages()
-})
 </script>
 
 <template>
@@ -114,7 +108,7 @@ onMounted(() => {
       <section class="list-card">
         <div class="section-header">
           <strong>Invii recenti</strong>
-          <span class="muted">{{ isLoading ? 'Aggiornamento...' : `${messages.length} record` }}</span>
+          <span class="muted">{{ `${messages.length} record` }}</span>
         </div>
 
         <ul class="list">
