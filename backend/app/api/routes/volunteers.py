@@ -128,7 +128,55 @@ def list_volunteers(
     _: StaffUser = Depends(get_current_staff),
 ) -> list[VolunteerRead]:
     volunteers = db.scalars(select(Volunteer).order_by(Volunteer.created_at.desc())).all()
-    return [VolunteerRead.model_validate(v) for v in volunteers]
+    volunteer_ids = [volunteer.id for volunteer in volunteers]
+    assignment_stats: dict[uuid.UUID, dict[str, object]] = {
+        volunteer_id: {
+            "assignment_count": 0,
+            "volunteered_hours": 0.0,
+            "last_event_title": None,
+            "last_event_at": None,
+        }
+        for volunteer_id in volunteer_ids
+    }
+
+    if volunteer_ids:
+        assignment_rows = db.execute(
+            select(EventAssignment.volunteer_id, Event.title, Event.starts_at, Event.ends_at)
+            .join(Event, Event.id == EventAssignment.event_id)
+            .where(EventAssignment.volunteer_id.in_(volunteer_ids))
+        ).all()
+
+        for volunteer_id, event_title, starts_at, ends_at in assignment_rows:
+            stats = assignment_stats[volunteer_id]
+            stats["assignment_count"] = int(stats["assignment_count"]) + 1
+            stats["volunteered_hours"] = round(
+                float(stats["volunteered_hours"]) + max((ends_at - starts_at).total_seconds() / 3600, 0),
+                1,
+            )
+            last_event_at = stats["last_event_at"]
+            if last_event_at is None or starts_at > last_event_at:
+                stats["last_event_title"] = event_title
+                stats["last_event_at"] = starts_at
+
+    result: list[VolunteerRead] = []
+    for volunteer in volunteers:
+        stats = assignment_stats.get(
+            volunteer.id,
+            {
+                "assignment_count": 0,
+                "volunteered_hours": 0.0,
+                "last_event_title": None,
+                "last_event_at": None,
+            },
+        )
+        volunteer_read = VolunteerRead.model_validate(volunteer)
+        volunteer_read.assignment_count = int(stats["assignment_count"])
+        volunteer_read.volunteered_hours = float(stats["volunteered_hours"])
+        volunteer_read.last_event_title = stats["last_event_title"] if isinstance(stats["last_event_title"], str) else None
+        volunteer_read.last_event_at = stats["last_event_at"]
+        result.append(volunteer_read)
+
+    return result
 
 
 @router.get("/{volunteer_id}/detail", response_model=VolunteerDetailRead)

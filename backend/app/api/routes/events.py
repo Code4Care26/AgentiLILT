@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_staff
 from app.core.database import get_db
 from app.models.event import Event
-from app.models.event_assignment import EventAssignment
 from app.models.invitation import Invitation, InvitationResponse
 from app.models.message_log import MessageLog
 from app.models.staff_user import StaffUser
@@ -114,11 +113,6 @@ def list_event_final_volunteers(
 ) -> list[EventFinalVolunteerRead]:
     parsed_event_id = _parse_event_id(event_id)
     event = _get_event_or_404(db, parsed_event_id)
-    final_volunteers = db.scalars(
-        select(EventAssignment)
-        .where(EventAssignment.event_id == event.id)
-        .order_by(EventAssignment.created_at.asc())
-    ).all()
     staffed = db.scalars(
         select(Invitation)
         .where(Invitation.event_id == event.id, Invitation.is_staffed.is_(True))
@@ -183,14 +177,6 @@ def update_event_final_volunteers(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Final volunteers must be chosen from accepted invitations.",
         )
-
-    db.execute(delete(EventAssignment).where(EventAssignment.event_id == event.id))
-
-    selections: list[EventAssignment] = []
-    for parsed_volunteer_id in parsed_volunteer_ids:
-        selection = EventAssignment(event_id=event.id, volunteer_id=parsed_volunteer_id)
-        db.add(selection)
-        selections.append(selection)
 
     # Flip the is_staffed flag to match the requested selection.
     for inv in invitations:

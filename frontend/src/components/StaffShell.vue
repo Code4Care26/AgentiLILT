@@ -19,6 +19,8 @@ const navItems = [
   { to: '/messages', label: 'Test WhatsApp', icon: 'message' },
 ]
 
+const adminItem = { to: '/admin', label: 'Admin' }
+
 const logout = () => {
   authStore.logout()
   void router.push('/login')
@@ -60,6 +62,20 @@ const logout = () => {
               </template>
             </svg>
             <span>{{ item.label }}</span>
+          </RouterLink>
+        </nav>
+      </div>
+
+      <div class="nav-group">
+        <span class="nav-group-label">Admin</span>
+        <nav class="nav-links">
+          <RouterLink class="nav-link" :to="adminItem.to">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              <path d="M9 12l2 2 4-5" />
+            </svg>
+            <span>{{ adminItem.label }}</span>
           </RouterLink>
         </nav>
       </div>

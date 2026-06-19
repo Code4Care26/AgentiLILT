@@ -6,7 +6,14 @@ from app.api.deps import get_current_staff
 from app.core.database import get_db
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models.staff_user import StaffUser
-from app.schemas.auth import AccessTokenResponse, StaffIdentity, StaffLoginRequest, StaffRegisterRequest
+from app.schemas.auth import (
+    AccessTokenResponse,
+    StaffAccountUpdateRequest,
+    StaffIdentity,
+    StaffLoginRequest,
+    StaffProfile,
+    StaffRegisterRequest,
+)
 
 router = APIRouter()
 
@@ -42,3 +49,68 @@ def login_staff(payload: StaffLoginRequest, db: Session = Depends(get_db)) -> Ac
 @router.get("/me", response_model=StaffIdentity)
 def read_current_staff(staff: StaffUser = Depends(get_current_staff)) -> StaffIdentity:
     return StaffIdentity(id=str(staff.id), email=staff.email)
+
+
+@router.get("/me/profile", response_model=StaffProfile)
+def read_current_staff_profile(staff: StaffUser = Depends(get_current_staff)) -> StaffProfile:
+    return StaffProfile(
+        id=str(staff.id),
+        email=staff.email,
+        is_active=staff.is_active,
+        created_at=staff.created_at,
+        updated_at=staff.updated_at,
+    )
+
+
+@router.get("/staff", response_model=list[StaffProfile])
+def list_other_staff(
+    staff: StaffUser = Depends(get_current_staff), db: Session = Depends(get_db)
+) -> list[StaffProfile]:
+    staff_members = db.scalars(
+        select(StaffUser).where(StaffUser.id != staff.id).order_by(StaffUser.email)
+    ).all()
+    return [
+        StaffProfile(
+            id=str(staff_member.id),
+            email=staff_member.email,
+            is_active=staff_member.is_active,
+            created_at=staff_member.created_at,
+            updated_at=staff_member.updated_at,
+        )
+        for staff_member in staff_members
+    ]
+
+
+@router.patch("/me", response_model=StaffProfile)
+def update_current_staff(
+    payload: StaffAccountUpdateRequest,
+    staff: StaffUser = Depends(get_current_staff),
+    db: Session = Depends(get_db),
+) -> StaffProfile:
+    if not verify_password(payload.current_password, staff.password_hash):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect")
+
+    identifier = payload.email.strip().lower() if payload.email is not None else None
+    if payload.email is not None and not identifier:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Username or email is required")
+
+    if identifier and identifier != staff.email:
+        existing_staff = db.scalar(select(StaffUser).where(StaffUser.email == identifier))
+        if existing_staff:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username or email already in use")
+        staff.email = identifier
+
+    if payload.new_password:
+        staff.password_hash = hash_password(payload.new_password)
+
+    db.add(staff)
+    db.commit()
+    db.refresh(staff)
+
+    return StaffProfile(
+        id=str(staff.id),
+        email=staff.email,
+        is_active=staff.is_active,
+        created_at=staff.created_at,
+        updated_at=staff.updated_at,
+    )

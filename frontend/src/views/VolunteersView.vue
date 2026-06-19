@@ -12,7 +12,16 @@ type Volunteer = {
   phone_e164: string
   email: string | null
   whatsapp_opt_in: boolean
+  assignment_count: number
+  volunteered_hours: number
+  last_event_title: string | null
+  last_event_at: string | null
+  created_at: string
+  updated_at: string
 }
+
+type ParticipationFilter = 'all' | 'assigned' | 'unassigned' | 'veteran'
+type WhatsappFilter = 'all' | 'active' | 'inactive'
 
 type VolunteerImportDraft = {
   rowId: string
@@ -62,6 +71,9 @@ const errorMessage = ref('')
 const successMessage = ref('')
 const isAddContactFormVisible = ref(false)
 const isContactSubmitting = ref(false)
+const participationFilter = ref<ParticipationFilter>('all')
+const whatsappFilter = ref<WhatsappFilter>('all')
+const searchQuery = ref('')
 
 const contactForm = reactive({
   full_name: '',
@@ -188,6 +200,73 @@ const statusLabel = (status: string): string => {
     completed: 'Completato',
   }
   return labels[status] ?? status
+}
+
+const formatDate = (value: string): string => {
+  const date = new Date(value)
+  return new Intl.DateTimeFormat('it-IT', { dateStyle: 'medium' }).format(date)
+}
+
+const formatHours = (value: number): string => {
+  if (Number.isInteger(value)) {
+    return String(value)
+  }
+  return value.toFixed(1).replace('.', ',')
+}
+
+const participationTabs = computed(() => {
+  const base: Array<{ key: ParticipationFilter; label: string }> = [
+    { key: 'all', label: 'Tutti' },
+    { key: 'assigned', label: 'Con eventi' },
+    { key: 'unassigned', label: 'Senza eventi' },
+    { key: 'veteran', label: 'Veterani' },
+  ]
+
+  return base.map((tab) => ({
+    ...tab,
+    count:
+      tab.key === 'all'
+        ? volunteers.value.length
+        : volunteers.value.filter((volunteer) => {
+            if (tab.key === 'assigned') return volunteer.assignment_count > 0
+            if (tab.key === 'unassigned') return volunteer.assignment_count === 0
+            return volunteer.assignment_count >= 3 || volunteer.volunteered_hours >= 12
+          }).length,
+  }))
+})
+
+const filteredVolunteers = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+
+  return volunteers.value.filter((volunteer) => {
+    if (participationFilter.value === 'assigned' && volunteer.assignment_count === 0) return false
+    if (participationFilter.value === 'unassigned' && volunteer.assignment_count > 0) return false
+    if (
+      participationFilter.value === 'veteran'
+      && volunteer.assignment_count < 3
+      && volunteer.volunteered_hours < 12
+    ) return false
+
+    if (whatsappFilter.value === 'active' && !volunteer.whatsapp_opt_in) return false
+    if (whatsappFilter.value === 'inactive' && volunteer.whatsapp_opt_in) return false
+
+    if (q) {
+      const haystack = `${volunteer.full_name} ${volunteer.phone_e164} ${volunteer.email ?? ''} ${volunteer.last_event_title ?? ''}`.toLowerCase()
+      if (!haystack.includes(q)) return false
+    }
+
+    return true
+  })
+})
+
+const hasActiveFilters = computed(
+  () => participationFilter.value !== 'all' || whatsappFilter.value !== 'all' || searchQuery.value.trim() !== '',
+)
+
+const clearFilters = () => {
+  participationFilter.value = 'all'
+  whatsappFilter.value = 'all'
+  searchQuery.value = ''
 }
 
 const formatDateTime = (value: string): string => {
@@ -509,7 +588,7 @@ onMounted(() => {
           <div class="header-actions">
             <span class="muted">{{ isLoading ? 'Caricamento...' : `${volunteers.length} contatti` }}</span>
             <button class="secondary-button" type="button" @click="toggleAddContactForm">
-              aggiungi contatto
+              Aggiungi Contatto
             </button>
             <button type="button" class="import-button" @click="triggerFilePicker">
               Importa file
@@ -561,23 +640,85 @@ onMounted(() => {
           </div>
         </form>
 
-        <ul class="list">
-          <li
-            v-for="volunteer in volunteers"
-            :key="volunteer.id"
-            class="volunteer-row"
-            role="button"
-            tabindex="0"
-            @click="openVolunteerModal(volunteer)"
-            @keydown.enter="openVolunteerModal(volunteer)"
-          >
-            <div>
-              <strong>{{ volunteer.full_name }}</strong>
-              <p class="muted">{{ volunteer.phone_e164 }}</p>
+        <div class="filter-bar volunteer-filter-bar">
+          <div class="seg-tabs" role="tablist">
+            <button
+              v-for="tab in participationTabs"
+              :key="tab.key"
+              class="seg-tab"
+              :class="{ active: participationFilter === tab.key }"
+              type="button"
+              role="tab"
+              :aria-selected="participationFilter === tab.key"
+              @click="participationFilter = tab.key"
+            >
+              {{ tab.label }}
+              <span class="seg-count">{{ tab.count }}</span>
+            </button>
+          </div>
+
+          <div class="filter-controls">
+            <select v-model="whatsappFilter" class="filter-select" aria-label="Filtra per WhatsApp">
+              <option value="all">Tutti WhatsApp</option>
+              <option value="active">WhatsApp attivo</option>
+              <option value="inactive">WhatsApp non attivo</option>
+            </select>
+            <div class="search-field">
+              <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
+              <input v-model="searchQuery" type="search" placeholder="Cerca volontari..." />
             </div>
-            <span>{{ volunteer.whatsapp_opt_in ? 'WhatsApp attivo' : 'WhatsApp non attivo' }}</span>
-          </li>
-        </ul>
+          </div>
+        </div>
+
+        <div v-if="isLoading" class="empty-state">
+          <p class="muted">Caricamento volontari...</p>
+        </div>
+
+        <div v-else-if="filteredVolunteers.length" class="volunteer-table">
+          <div class="volunteer-thead">
+            <span>Volontario</span>
+            <span>Contatti</span>
+            <span class="volunteer-col-center volunteer-col-events">Eventi</span>
+            <span class="volunteer-col-center volunteer-col-hours">Ore</span>
+            <span>Ultimo evento</span>
+            <span class="volunteer-col-state">WhatsApp</span>
+          </div>
+
+          <button
+            v-for="volunteer in filteredVolunteers"
+            :key="volunteer.id"
+            class="volunteer-trow"
+            type="button"
+            @click="openVolunteerModal(volunteer)"
+          >
+            <span class="volunteer-identity">
+              <strong>{{ volunteer.full_name }}</strong>
+              <span class="muted text-xs">Inserito {{ formatDate(volunteer.created_at) }}</span>
+            </span>
+            <span class="volunteer-contact">
+              {{ volunteer.phone_e164 }}
+              <span class="muted text-xs">{{ volunteer.email || 'Email non disponibile' }}</span>
+            </span>
+            <span class="volunteer-col-center volunteer-col-events">{{ volunteer.assignment_count }}</span>
+            <span class="volunteer-col-center volunteer-col-hours">{{ formatHours(volunteer.volunteered_hours) }}</span>
+            <span class="volunteer-last-event">
+              {{ volunteer.last_event_title || 'Nessun evento' }}
+              <span v-if="volunteer.last_event_at" class="muted text-xs">{{ formatDate(volunteer.last_event_at) }}</span>
+            </span>
+            <span class="volunteer-col-state">
+              <span class="pill" :class="volunteer.whatsapp_opt_in ? 'pill--success' : 'pill--danger'">
+                {{ volunteer.whatsapp_opt_in ? 'Attivo' : 'Non attivo' }}
+              </span>
+            </span>
+          </button>
+        </div>
+
+        <div v-else class="empty-state">
+          <p class="muted">Nessun volontario corrisponde ai filtri selezionati.</p>
+          <button v-if="hasActiveFilters" class="secondary-button" type="button" @click="clearFilters">
+            Azzera filtri
+          </button>
+        </div>
       </section>
     </div>
 
@@ -789,6 +930,92 @@ onMounted(() => {
   margin-top: 0.5rem;
 }
 
+.volunteer-filter-bar {
+  margin-top: 1rem;
+}
+
+.volunteer-table {
+  margin-top: 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--container);
+  overflow: hidden;
+}
+
+.volunteer-thead,
+.volunteer-trow {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1.35fr) 70px 70px minmax(0, 1.15fr) 120px;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.65rem 1rem;
+  text-align: left;
+}
+
+.volunteer-thead {
+  background: var(--surface-strong);
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.volunteer-trow {
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  transition: background-color 0.12s var(--ease);
+}
+
+.volunteer-trow:last-child {
+  border-bottom: 0;
+}
+
+.volunteer-trow:hover {
+  background: var(--surface-hover);
+}
+
+.volunteer-identity,
+.volunteer-contact,
+.volunteer-last-event {
+  display: flex;
+  flex-direction: column;
+  gap: 0.08rem;
+  min-width: 0;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+}
+
+.volunteer-identity strong,
+.volunteer-contact,
+.volunteer-last-event {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.volunteer-identity strong {
+  color: var(--ink);
+  font-size: 0.88rem;
+  font-weight: 550;
+}
+
+.volunteer-col-center {
+  text-align: center;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.volunteer-col-state {
+  display: flex;
+  justify-content: flex-end;
+}
+
 .preview-modal {
   width: min(100%, 1120px);
 }
@@ -925,6 +1152,58 @@ onMounted(() => {
 @media (max-width: 840px) {
   .assign-row {
     grid-template-columns: 1fr;
+  }
+
+  .volunteer-thead {
+    display: none;
+  }
+
+  .volunteer-trow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'identity state'
+      'contact contact'
+      'events hours'
+      'last last';
+    row-gap: 0.4rem;
+  }
+
+  .volunteer-identity {
+    grid-area: identity;
+  }
+
+  .volunteer-contact {
+    grid-area: contact;
+  }
+
+  .volunteer-col-state {
+    grid-area: state;
+  }
+
+  .volunteer-col-events {
+    grid-area: events;
+  }
+
+  .volunteer-col-hours {
+    grid-area: hours;
+  }
+
+  .volunteer-col-center {
+    display: inline;
+    text-align: left;
+    color: var(--muted);
+  }
+
+  .volunteer-col-events::before {
+    content: 'Eventi: ';
+  }
+
+  .volunteer-col-hours::before {
+    content: 'Ore: ';
+  }
+
+  .volunteer-last-event {
+    grid-area: last;
   }
 }
 </style>
