@@ -36,3 +36,7 @@ class WhatsAppMessageRead(BaseModel):
     message: str
     meta_request: MetaWhatsAppApiRequest
     meta_response: MetaWhatsAppApiResponse
+
+
+class WhatsAppMessagesRead(BaseModel):
+    messages: list[WhatsAppMessageRead]

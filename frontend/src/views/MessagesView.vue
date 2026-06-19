@@ -24,6 +24,15 @@ type WhatsAppMessageResponse = {
   }
 }
 
+type WhatsAppMessagesResponse = {
+  messages: WhatsAppMessageResponse[]
+}
+
+type WhatsAppRecipient = {
+  name: string
+  phone: string
+}
+
 type Volunteer = {
   id: string
   full_name: string
@@ -171,19 +180,42 @@ const submit = async () => {
   successMessage.value = ''
 
   try {
-    const response = await client.post<WhatsAppMessageResponse>('/whatsapp/message', {
-      to: form.phone,
-      message: form.message,
-    })
-    messages.value = [{
-      id: `msg-${Date.now()}`,
-      phone: response.data.meta_request.payload.to,
-      recipient_name: form.recipient_name || 'Destinatario test',
-      message: response.data.message,
-      status: response.data.received ? 'received' : 'failed',
-      sent_at: new Date().toISOString(),
-    }, ...messages.value]
-    successMessage.value = 'Messaggio inviato con successo'
+    const recipients: WhatsAppRecipient[] = form.recipient_type === 'event'
+      ? selectedEventVolunteers.value.map((volunteer) => ({
+        name: volunteer.full_name,
+        phone: volunteer.phone_e164,
+      }))
+      : [{
+        name: form.recipient_name || 'Destinatario test',
+        phone: form.phone,
+      }]
+
+    if (recipients.length === 0 || recipients.some((recipient) => !recipient.phone)) {
+      errorMessage.value = form.recipient_type === 'event'
+        ? 'Nessun volontario associato a questo evento'
+        : 'Seleziona un destinatario'
+      return
+    }
+
+    const response = await client.post<WhatsAppMessagesResponse>(
+      '/whatsapp/messages',
+      recipients.map((recipient) => ({
+        to: recipient.phone,
+        message: form.message,
+      })),
+    )
+    messages.value = [
+      ...response.data.messages.map((message, index) => ({
+        id: `msg-${Date.now()}-${index}`,
+        phone: message.meta_request.payload.to,
+        recipient_name: recipients[index]?.name ?? 'Destinatario test',
+        message: message.message,
+        status: message.received ? 'received' : 'failed',
+        sent_at: new Date().toISOString(),
+      })),
+      ...messages.value,
+    ]
+    successMessage.value = recipients.length === 1 ? 'Messaggio inviato con successo' : 'Messaggi inviati con successo'
     form.message = 'Ciao! Questo e un messaggio WhatsApp di prova inviato dalla dashboard staff LILT.'
   } catch (error) {
     if (axios.isAxiosError(error)) {
