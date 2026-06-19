@@ -46,7 +46,10 @@ onMounted(() => {
       <section class="list-card">
         <div class="section-header">
           <strong>Elenco contatti</strong>
-          <span class="muted">{{ isLoading ? 'Caricamento...' : `${volunteers.length} contatti` }}</span>
+          <div class="header-actions">
+            <span class="muted">{{ isLoading ? 'Caricamento...' : `${volunteers.length} contatti` }}</span>
+            <button class="secondary-button" type="button">aggiungi contatto</button>
+          </div>
         </div>
 
         <p v-if="errorMessage" class="error-text">{{ errorMessage }}</p>
