@@ -11,7 +11,7 @@ const isSubmitting = ref(false)
 const errorMessage = ref('')
 
 const form = reactive({
-  email: 'staff@lilt.it',
+  usernameOrEmail: 'staff@lilt.it',
   password: 'demo',
 })
 
@@ -20,7 +20,10 @@ const submit = async () => {
   errorMessage.value = ''
 
   try {
-    await authStore.login(form)
+    await authStore.login({
+      email: form.usernameOrEmail,
+      password: form.password,
+    })
     await router.push('/events')
   } catch (error) {
     if (axios.isAxiosError(error)) {
@@ -47,8 +50,8 @@ const submit = async () => {
 
       <form class="auth-form" @submit.prevent="submit">
         <label class="field">
-          <span>Email</span>
-          <input v-model="form.email" type="email" autocomplete="username" required />
+          <span>Username o Email</span>
+          <input v-model="form.usernameOrEmail" type="text" autocomplete="username" required />
         </label>
 
         <label class="field">
