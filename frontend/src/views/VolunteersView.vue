@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import axios from 'axios'
-import { onMounted, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 
 import client from '../api/client'
 import StaffShell from '../components/StaffShell.vue'
@@ -16,6 +16,18 @@ type Volunteer = {
 const volunteers = ref<Volunteer[]>([])
 const isLoading = ref(false)
 const errorMessage = ref('')
+const isAddContactFormVisible = ref(false)
+
+const contactForm = reactive({
+  full_name: '',
+  phone: '',
+  email: '',
+  whatsapp_opt_in: true,
+})
+
+const toggleAddContactForm = () => {
+  isAddContactFormVisible.value = !isAddContactFormVisible.value
+}
 
 const loadVolunteers = async () => {
   isLoading.value = true
@@ -48,11 +60,38 @@ onMounted(() => {
           <strong>Elenco contatti</strong>
           <div class="header-actions">
             <span class="muted">{{ isLoading ? 'Caricamento...' : `${volunteers.length} contatti` }}</span>
-            <button class="secondary-button" type="button">aggiungi contatto</button>
+            <button class="secondary-button" type="button" @click="toggleAddContactForm">
+              aggiungi contatto
+            </button>
           </div>
         </div>
 
         <p v-if="errorMessage" class="error-text">{{ errorMessage }}</p>
+
+        <form v-if="isAddContactFormVisible" class="auth-form">
+          <label class="field">
+            <span>Full name</span>
+            <input v-model="contactForm.full_name" type="text" placeholder="Nome e cognome" />
+          </label>
+
+          <label class="field">
+            <span>Phone</span>
+            <input v-model="contactForm.phone" type="text" placeholder="Numero WhatsApp" />
+          </label>
+
+          <label class="field">
+            <span>Email</span>
+            <input v-model="contactForm.email" type="text" placeholder="email@example.com" />
+          </label>
+
+          <label class="switch-field">
+            <span>WhatsApp opt in</span>
+            <input v-model="contactForm.whatsapp_opt_in" type="checkbox" />
+            <span class="switch-track" aria-hidden="true">
+              <span class="switch-thumb"></span>
+            </span>
+          </label>
+        </form>
 
         <ul class="list">
           <li v-for="volunteer in volunteers" :key="volunteer.id">

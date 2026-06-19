@@ -455,6 +455,54 @@ p {
     resize: vertical;
 }
 
+.switch-field {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    color: var(--ink-soft);
+    font-size: 0.8rem;
+    font-weight: 500;
+}
+
+.switch-field input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.switch-track {
+    position: relative;
+    width: 42px;
+    height: 24px;
+    border-radius: 999px;
+    background: var(--line-strong);
+    transition: background-color 0.13s var(--ease), box-shadow 0.13s var(--ease);
+}
+
+.switch-thumb {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 18px;
+    height: 18px;
+    border-radius: 999px;
+    background: #fff;
+    box-shadow: var(--shadow-sm);
+    transition: transform 0.13s var(--ease);
+}
+
+.switch-field input:checked + .switch-track {
+    background: #16a34a;
+}
+
+.switch-field input:checked + .switch-track .switch-thumb {
+    transform: translateX(18px);
+}
+
+.switch-field input:focus-visible + .switch-track {
+    box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.18);
+}
+
 /* ── Buttons ───────────────────────────────────────────────────── */
 .primary-button,
 .secondary-button,
