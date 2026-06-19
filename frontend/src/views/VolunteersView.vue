@@ -376,7 +376,7 @@ onMounted(() => {
 
 <template>
   <StaffShell title="Volontari" subtitle="Directory iniziale con spazio per import CSV, ricerca e gestione candidatura.">
-    <div class="two-column">
+    <div class="volunteers-main">
       <section class="list-card">
         <div class="section-header">
           <strong>Elenco contatti</strong>
@@ -444,11 +444,6 @@ onMounted(() => {
             <span>{{ volunteer.whatsapp_opt_in ? 'WhatsApp attivo' : 'WhatsApp non attivo' }}</span>
           </li>
         </ul>
-      </section>
-
-      <section class="list-card">
-        <strong>Prossimo step</strong>
-        <!-- <p class="muted">Import supporta CSV/XLS/XLSX con preview, modifica e rimozione prima della conferma.</p> -->
       </section>
     </div>
 
@@ -541,6 +536,11 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.volunteers-main {
+  display: grid;
+  gap: 1rem;
+}
+
 .header-actions {
   display: flex;
   align-items: center;
