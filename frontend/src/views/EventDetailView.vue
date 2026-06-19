@@ -219,21 +219,6 @@ const unstaffSelected = async () => {
   if (ok) tableSuccess.value = 'Volontari rimossi dallo staff.'
 }
 
-const staffOne = async (row: VolunteerRow) => {
-  const target = new Set(finalVolunteerIds.value)
-  target.add(row.volunteer.id)
-  if (event.value && target.size > event.value.slots_needed) {
-    tableError.value = `Massimo ${event.value.slots_needed} volontari in staff.`
-    return
-  }
-  await persistStaff([...target])
-}
-
-const unstaffOne = async (row: VolunteerRow) => {
-  const target = [...finalVolunteerIds.value].filter((id) => id !== row.volunteer.id)
-  await persistStaff(target)
-}
-
 // ── Invite modal ───────────────────────────────────────────────────────────────
 
 const isInviteOpen = ref(false)
@@ -372,35 +357,6 @@ onMounted(async () => {
             </button>
           </div>
 
-          <!-- Bulk action bar -->
-          <transition name="fade">
-            <div v-if="selectedIds.size > 0" class="bulk-bar">
-              <span class="bulk-count">{{ selectedIds.size }} selezionati</span>
-              <div class="bulk-actions">
-                <button
-                  class="secondary-button"
-                  type="button"
-                  :disabled="!canStaffSelection || isStaffing"
-                  :title="canStaffSelection ? '' : 'Solo i volontari disponibili possono essere messi in staff'"
-                  @click="staffSelected"
-                >
-                  Metti in staff
-                </button>
-                <button
-                  class="secondary-button"
-                  type="button"
-                  :disabled="!canUnstaffSelection || isStaffing"
-                  @click="unstaffSelected"
-                >
-                  Rimuovi dallo staff
-                </button>
-                <button class="ghost-button ghost-button--xs" type="button" @click="selectedIds = new Set()">
-                  Annulla
-                </button>
-              </div>
-            </div>
-          </transition>
-
           <p v-if="tableSuccess" class="pill pill--success panel-feedback">{{ tableSuccess }}</p>
           <p v-if="tableError" class="error-text panel-feedback">{{ tableError }}</p>
 
@@ -413,22 +369,21 @@ onMounted(async () => {
               </label>
               <span>Volontario</span>
               <span class="vol-col-state">Stato</span>
-              <span class="vol-col-actions">Azioni</span>
             </div>
 
-            <div
+            <label
               v-for="row in rows"
               :key="row.volunteer.id"
               class="vol-trow"
               :class="{ selected: selectedIds.has(row.volunteer.id) }"
             >
-              <label class="vol-check">
+              <span class="vol-check">
                 <input
                   type="checkbox"
                   :checked="selectedIds.has(row.volunteer.id)"
                   @change="toggleRow(row.volunteer.id)"
                 />
-              </label>
+              </span>
               <div class="vol-identity">
                 <strong>{{ row.volunteer.full_name }}</strong>
                 <span class="muted text-sm">{{ row.volunteer.phone_e164 }}</span>
@@ -439,28 +394,7 @@ onMounted(async () => {
               <div class="vol-col-state">
                 <span :class="['pill', stateMeta[row.state].pill]">{{ stateMeta[row.state].label }}</span>
               </div>
-              <div class="vol-col-actions">
-                <button
-                  v-if="row.state === 'available'"
-                  class="ghost-button ghost-button--xs"
-                  type="button"
-                  :disabled="isStaffing"
-                  @click="staffOne(row)"
-                >
-                  Metti in staff
-                </button>
-                <button
-                  v-else-if="row.state === 'staffed'"
-                  class="ghost-button ghost-button--xs"
-                  type="button"
-                  :disabled="isStaffing"
-                  @click="unstaffOne(row)"
-                >
-                  Rimuovi
-                </button>
-                <a :href="row.invitation.response_url" target="_blank" class="link-small">Link →</a>
-              </div>
-            </div>
+            </label>
           </div>
 
           <div v-else class="empty-state">
@@ -602,5 +536,33 @@ onMounted(async () => {
         </footer>
       </section>
     </div>
+
+    <!-- Floating bulk action bar (overlays content, no layout shift) -->
+    <transition name="bulkbar">
+      <div v-if="selectedIds.size > 0" class="bulk-float" role="toolbar">
+        <span class="bulk-count">{{ selectedIds.size }} selezionati</span>
+        <span class="bulk-divider" />
+        <button
+          class="secondary-button"
+          type="button"
+          :disabled="!canStaffSelection || isStaffing"
+          :title="canStaffSelection ? '' : 'Solo i volontari disponibili possono essere messi in staff'"
+          @click="staffSelected"
+        >
+          Metti in staff
+        </button>
+        <button
+          class="secondary-button"
+          type="button"
+          :disabled="!canUnstaffSelection || isStaffing"
+          @click="unstaffSelected"
+        >
+          Rimuovi dallo staff
+        </button>
+        <button class="ghost-button ghost-button--xs" type="button" @click="selectedIds = new Set()">
+          Annulla
+        </button>
+      </div>
+    </transition>
   </StaffShell>
 </template>
