@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import axios from 'axios'
-import { computed, nextTick, onMounted, ref } from 'vue'
+import confetti from 'canvas-confetti'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import client from '../api/client'
@@ -230,7 +231,10 @@ const staffSelected = async () => {
     return
   }
   const ok = await persistStaff([...target])
-  if (ok) tableSuccess.value = 'Volontari aggiunti allo staff.'
+  if (ok) {
+    tableSuccess.value = 'Volontari aggiunti allo staff.'
+    triggerConfetti()
+  }
 }
 
 const unstaffSelected = async () => {
@@ -240,6 +244,45 @@ const unstaffSelected = async () => {
   const ok = await persistStaff(target)
   if (ok) tableSuccess.value = 'Volontari rimossi dallo staff.'
 }
+
+const colors = ['#5e5ce6', '#3fa66a', '#d64545', '#ffb020', '#7c6df2', '#17a2b8', '#ff6bcb', '#00c2ff']
+
+const fireConfettiCannon = (originX: number) => {
+  confetti({
+    particleCount: 90,
+    angle: originX < 0.5 ? 60 : 120,
+    spread: 70,
+    startVelocity: 55,
+    origin: { x: originX, y: 0.62 },
+    colors,
+    scalar: 0.95,
+    ticks: 260,
+    zIndex: 200,
+    disableForReducedMotion: true,
+  })
+}
+
+const triggerConfetti = () => {
+  // Center burst.
+  confetti({
+    particleCount: 140,
+    spread: 100,
+    startVelocity: 45,
+    origin: { x: 0.5, y: 0.5 },
+    colors,
+    scalar: 1,
+    ticks: 280,
+    zIndex: 200,
+    disableForReducedMotion: true,
+  })
+  // Two angled side cannons for a fuller, realistic fall.
+  fireConfettiCannon(0.2)
+  fireConfettiCannon(0.8)
+}
+
+onBeforeUnmount(() => {
+  confetti.reset()
+})
 
 // ── Invite modal ───────────────────────────────────────────────────────────────
 
@@ -629,9 +672,6 @@ onMounted(async () => {
                 <span class="pill pill--accent">{{ counts.staffed }} in staff</span>
               </div>
             </div>
-            <button class="primary-button" type="button" @click="openInvite">
-              + Invita volontari
-            </button>
           </div>
 
           <transition name="fade">
@@ -690,7 +730,6 @@ onMounted(async () => {
 
           <div v-else class="empty-state">
             <p class="muted">Nessun volontario invitato ancora.</p>
-            <button class="primary-button" type="button" @click="openInvite">+ Invita volontari</button>
           </div>
         </section>
       </div>
