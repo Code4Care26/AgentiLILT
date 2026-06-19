@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime
 
 from pydantic import BaseModel, Field
@@ -11,7 +12,7 @@ class VolunteerCreate(BaseModel):
 
 
 class VolunteerRead(BaseModel):
-    id: str
+    id: uuid.UUID
     full_name: str
     phone_e164: str
     email: str | None

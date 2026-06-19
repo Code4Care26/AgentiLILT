@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import axios from 'axios'
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import client from '../api/client'
@@ -38,6 +38,20 @@ type InvitationRead = {
   response_url: string
 }
 
+type FinalVolunteer = {
+  id: string
+  event_id: string
+  volunteer_id: string
+}
+
+type VolunteerState = 'invited' | 'available' | 'unavailable' | 'staffed'
+
+type VolunteerRow = {
+  volunteer: Volunteer
+  invitation: InvitationRead
+  state: VolunteerState
+}
+
 const route = useRoute()
 const router = useRouter()
 const eventId = String(route.params.id)
@@ -45,16 +59,16 @@ const eventId = String(route.params.id)
 const event = ref<EventRead | null>(null)
 const invitations = ref<InvitationRead[]>([])
 const volunteers = ref<Volunteer[]>([])
-const selectedVolunteerIds = ref<Set<string>>(new Set())
+const finalVolunteerIds = ref<Set<string>>(new Set())
 
 const isLoadingEvent = ref(false)
 const isLoadingInvitations = ref(false)
 const isLoadingVolunteers = ref(false)
-const isSendingInvitations = ref(false)
+const isStaffing = ref(false)
 
 const eventError = ref('')
-const inviteError = ref('')
-const inviteSuccess = ref('')
+const tableError = ref('')
+const tableSuccess = ref('')
 
 const statusLabelMap: Record<string, string> = {
   draft: 'Bozza',
@@ -63,16 +77,11 @@ const statusLabelMap: Record<string, string> = {
   completed: 'Completato',
 }
 
-const responseColors: Record<string, string> = {
-  pending: '',
-  accepted: 'pill--success',
-  declined: 'pill--danger',
-}
-
-const responseLabelMap: Record<string, string> = {
-  pending: 'In attesa',
-  accepted: 'Confermato',
-  declined: 'Rifiutato',
+const stateMeta: Record<VolunteerState, { label: string; pill: string }> = {
+  invited: { label: 'Invitato', pill: '' },
+  available: { label: 'Disponibile', pill: 'pill--success' },
+  unavailable: { label: 'Non disponibile', pill: 'pill--danger' },
+  staffed: { label: 'In staff', pill: 'pill--accent' },
 }
 
 const formatDate = (value: string) =>
@@ -94,73 +103,193 @@ const formatDateTime = (value: string) =>
     minute: '2-digit',
   })
 
-const invitedVolunteerIds = new Set<string>()
+const typeLabelMap: Record<string, string> = {
+  tour_prevenzione: 'Tour prevenzione',
+  raccolta_fondi: 'Raccolta fondi',
+  altro: 'Altro',
+}
 
-const uninvitedVolunteers = () =>
-  volunteers.value.filter((v) => !invitedVolunteerIds.has(v.id))
+const eventType = computed(() => {
+  const [type] = event.value?.description?.split('\n', 1) ?? []
+  return type && typeLabelMap[type] ? type : 'altro'
+})
 
-const toggleVolunteer = (id: string) => {
-  if (selectedVolunteerIds.value.has(id)) {
-    selectedVolunteerIds.value.delete(id)
+const eventNotes = computed(() => {
+  const [, ...notes] = event.value?.description?.split('\n') ?? []
+  return notes.join('\n').trim()
+})
+
+// ── Volunteer rows derived from invitations ────────────────────────────────────
+
+const volunteerById = (id: string) => volunteers.value.find((v) => v.id === id)
+
+const rows = computed<VolunteerRow[]>(() =>
+  invitations.value
+    .map((inv) => {
+      const volunteer = volunteerById(inv.volunteer_id)
+      if (!volunteer) return null
+      let state: VolunteerState = 'invited'
+      if (finalVolunteerIds.value.has(inv.volunteer_id)) state = 'staffed'
+      else if (inv.response === 'accepted') state = 'available'
+      else if (inv.response === 'declined') state = 'unavailable'
+      return { volunteer, invitation: inv, state }
+    })
+    .filter((r): r is VolunteerRow => r !== null),
+)
+
+const counts = computed(() => {
+  const c = { invited: 0, available: 0, unavailable: 0, staffed: 0 }
+  rows.value.forEach((r) => { c[r.state] += 1 })
+  return c
+})
+
+// ── Selection + bulk actions ───────────────────────────────────────────────────
+
+const selectedIds = ref<Set<string>>(new Set())
+
+const allSelected = computed(() =>
+  rows.value.length > 0 && rows.value.every((r) => selectedIds.value.has(r.volunteer.id)),
+)
+
+const toggleSelectAll = () => {
+  if (allSelected.value) {
+    selectedIds.value = new Set()
   } else {
-    selectedVolunteerIds.value.add(id)
+    selectedIds.value = new Set(rows.value.map((r) => r.volunteer.id))
   }
 }
 
-// ── Message composer ──────────────────────────────────────────────────────────
-
-const DEFAULT_TEMPLATE = `Ciao {nome}! 👋
-
-Ti scriviamo da LILT per invitarti a partecipare come volontario a:
-
-📍 {titolo}
-📅 {data}
-🕐 {orario}
-📌 {luogo}
-
-Hai disponibilità? Clicca qui per confermare la tua partecipazione:
-{link}
-
-Grazie mille! 🙏
-— Staff LILT`
-
-const messageTemplate = ref(DEFAULT_TEMPLATE)
-const previewVolunteerId = ref<string | null>(null)
-
-const previewVolunteer = () => {
-  const id = previewVolunteerId.value
-  if (id) return volunteers.value.find((v) => v.id === id) ?? null
-  // fall back to first selected, then first available
-  const firstSelected = [...selectedVolunteerIds.value][0]
-  if (firstSelected) return volunteers.value.find((v) => v.id === firstSelected) ?? null
-  return uninvitedVolunteers()[0] ?? null
+const toggleRow = (id: string) => {
+  const next = new Set(selectedIds.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  selectedIds.value = next
 }
 
-const buildMessage = (vol: { full_name: string }, responseUrl: string) => {
-  if (!event.value) return messageTemplate.value
-  const date = new Date(event.value.starts_at).toLocaleDateString('it-IT', {
-    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
-  })
-  const startTime = new Date(event.value.starts_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })
-  const endTime = new Date(event.value.ends_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })
-  return messageTemplate.value
-    .replace(/{nome}/g, vol.full_name.split(' ')[0])
-    .replace(/{titolo}/g, event.value.title)
-    .replace(/{data}/g, date)
-    .replace(/{orario}/g, `${startTime} – ${endTime}`)
-    .replace(/{luogo}/g, event.value.location)
-    .replace(/{link}/g, responseUrl)
+const selectedRows = computed(() => rows.value.filter((r) => selectedIds.value.has(r.volunteer.id)))
+
+const canStaffSelection = computed(() =>
+  selectedRows.value.length > 0 && selectedRows.value.every((r) => r.state === 'available'),
+)
+
+const canUnstaffSelection = computed(() =>
+  selectedRows.value.length > 0 && selectedRows.value.every((r) => r.state === 'staffed'),
+)
+
+const persistStaff = async (ids: string[]) => {
+  isStaffing.value = true
+  tableError.value = ''
+  tableSuccess.value = ''
+  try {
+    const r = await client.put<FinalVolunteer[]>(`/events/${eventId}/final-volunteers`, {
+      volunteer_ids: ids,
+    })
+    finalVolunteerIds.value = new Set(r.data.map((f) => f.volunteer_id))
+    selectedIds.value = new Set()
+    return true
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      tableError.value = error.response?.data?.detail ?? 'Errore aggiornamento staff'
+    } else {
+      tableError.value = 'Errore aggiornamento staff'
+    }
+    return false
+  } finally {
+    isStaffing.value = false
+  }
 }
 
-const previewMessage = () => {
-  const vol = previewVolunteer()
-  if (!vol) return messageTemplate.value
-  return buildMessage(vol, `https://tuosito.it/r/PREVIEW_TOKEN`)
+const staffSelected = async () => {
+  if (!canStaffSelection.value) return
+  const target = new Set(finalVolunteerIds.value)
+  selectedRows.value.forEach((r) => target.add(r.volunteer.id))
+  if (event.value && target.size > event.value.slots_needed) {
+    tableError.value = `Massimo ${event.value.slots_needed} volontari in staff.`
+    return
+  }
+  const ok = await persistStaff([...target])
+  if (ok) tableSuccess.value = 'Volontari aggiunti allo staff.'
 }
 
-const resetTemplate = () => {
-  messageTemplate.value = DEFAULT_TEMPLATE
+const unstaffSelected = async () => {
+  if (!canUnstaffSelection.value) return
+  const removeIds = new Set(selectedRows.value.map((r) => r.volunteer.id))
+  const target = [...finalVolunteerIds.value].filter((id) => !removeIds.has(id))
+  const ok = await persistStaff(target)
+  if (ok) tableSuccess.value = 'Volontari rimossi dallo staff.'
 }
+
+const staffOne = async (row: VolunteerRow) => {
+  const target = new Set(finalVolunteerIds.value)
+  target.add(row.volunteer.id)
+  if (event.value && target.size > event.value.slots_needed) {
+    tableError.value = `Massimo ${event.value.slots_needed} volontari in staff.`
+    return
+  }
+  await persistStaff([...target])
+}
+
+const unstaffOne = async (row: VolunteerRow) => {
+  const target = [...finalVolunteerIds.value].filter((id) => id !== row.volunteer.id)
+  await persistStaff(target)
+}
+
+// ── Invite modal ───────────────────────────────────────────────────────────────
+
+const isInviteOpen = ref(false)
+const inviteSelectedIds = ref<Set<string>>(new Set())
+const isSendingInvitations = ref(false)
+const inviteError = ref('')
+
+const invitedVolunteerIds = computed(() => new Set(invitations.value.map((i) => i.volunteer_id)))
+
+const uninvitedVolunteers = computed(() =>
+  volunteers.value.filter((v) => !invitedVolunteerIds.value.has(v.id)),
+)
+
+const openInvite = () => {
+  inviteSelectedIds.value = new Set()
+  inviteError.value = ''
+  isInviteOpen.value = true
+}
+
+const closeInvite = () => {
+  isInviteOpen.value = false
+}
+
+const toggleInvite = (id: string) => {
+  const next = new Set(inviteSelectedIds.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  inviteSelectedIds.value = next
+}
+
+const sendInvitations = async () => {
+  if (inviteSelectedIds.value.size === 0) return
+  isSendingInvitations.value = true
+  inviteError.value = ''
+  try {
+    const r = await client.post<InvitationRead[]>(`/events/${eventId}/invitations`, {
+      volunteer_ids: [...inviteSelectedIds.value],
+    })
+    const existing = new Set(invitations.value.map((i) => i.id))
+    r.data.forEach((inv) => {
+      if (!existing.has(inv.id)) invitations.value.unshift(inv)
+    })
+    tableSuccess.value = `${r.data.length} invito/i inviato/i con successo.`
+    closeInvite()
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      inviteError.value = error.response?.data?.detail ?? 'Errore nell\'invio degli inviti'
+    } else {
+      inviteError.value = 'Errore nell\'invio degli inviti'
+    }
+  } finally {
+    isSendingInvitations.value = false
+  }
+}
+
+// ── Loaders ────────────────────────────────────────────────────────────────────
 
 const loadEvent = async () => {
   isLoadingEvent.value = true
@@ -184,7 +313,6 @@ const loadInvitations = async () => {
   try {
     const r = await client.get<InvitationRead[]>(`/events/${eventId}/invitations`)
     invitations.value = r.data
-    r.data.forEach((inv) => invitedVolunteerIds.add(inv.volunteer_id))
   } finally {
     isLoadingInvitations.value = false
   }
@@ -200,91 +328,22 @@ const loadVolunteers = async () => {
   }
 }
 
-const sendInvitations = async () => {
-  if (selectedVolunteerIds.value.size === 0) return
-  isSendingInvitations.value = true
-  inviteError.value = ''
-  inviteSuccess.value = ''
+const loadFinalVolunteers = async () => {
   try {
-    const r = await client.post<InvitationRead[]>(`/events/${eventId}/invitations`, {
-      volunteer_ids: [...selectedVolunteerIds.value],
-    })
-    r.data.forEach((inv) => {
-      invitations.value.unshift(inv)
-      invitedVolunteerIds.add(inv.volunteer_id)
-    })
-    inviteSuccess.value = `${r.data.length} invito/i inviato/i con successo`
-    selectedVolunteerIds.value.clear()
-  } catch (error) {
-    if (axios.isAxiosError(error)) {
-      inviteError.value = error.response?.data?.detail ?? 'Errore nell\'invio degli inviti'
-    } else {
-      inviteError.value = 'Errore nell\'invio degli inviti'
-    }
-  } finally {
-    isSendingInvitations.value = false
+    const r = await client.get<FinalVolunteer[]>(`/events/${eventId}/final-volunteers`)
+    finalVolunteerIds.value = new Set(r.data.map((f) => f.volunteer_id))
+  } catch {
+    finalVolunteerIds.value = new Set()
   }
-}
-
-// ── Custom message to invited volunteers ─────────────────────────────────────
-
-const customMsgSelectedIds = ref<Set<string>>(new Set())
-const customMsgText = ref('')
-const customMsgPreviewId = ref<string | null>(null)
-const customMsgCopied = ref(false)
-
-const invitedVolunteers = () =>
-  invitations.value.map((inv) => volunteers.value.find((v) => v.id === inv.volunteer_id)).filter(Boolean) as typeof volunteers.value
-
-const toggleCustomMsg = (id: string) => {
-  if (customMsgSelectedIds.value.has(id)) {
-    customMsgSelectedIds.value.delete(id)
-  } else {
-    customMsgSelectedIds.value.add(id)
-  }
-}
-
-const customMsgPreviewVolunteer = () => {
-  if (customMsgPreviewId.value) return volunteers.value.find((v) => v.id === customMsgPreviewId.value) ?? null
-  const first = [...customMsgSelectedIds.value][0]
-  if (first) return volunteers.value.find((v) => v.id === first) ?? null
-  return invitedVolunteers()[0] ?? null
-}
-
-const customMsgRendered = () => {
-  const vol = customMsgPreviewVolunteer()
-  if (!vol || !customMsgText.value) return customMsgText.value
-  return customMsgText.value
-    .replace(/{nome}/g, vol.full_name.split(' ')[0])
-    .replace(/{cognome}/g, vol.full_name.split(' ').slice(1).join(' '))
-    .replace(/{titolo}/g, event.value?.title ?? '')
-    .replace(/{luogo}/g, event.value?.location ?? '')
-}
-
-const copyCustomMsg = async () => {
-  const vol = customMsgPreviewVolunteer()
-  if (!vol) return
-  const text = customMsgRendered()
-  await navigator.clipboard.writeText(text)
-  customMsgCopied.value = true
-  setTimeout(() => { customMsgCopied.value = false }, 2000)
-}
-
-const selectAllInvited = () => {
-  invitedVolunteers().forEach((v) => customMsgSelectedIds.value.add(v.id))
-}
-
-const clearCustomMsgSelection = () => {
-  customMsgSelectedIds.value.clear()
 }
 
 onMounted(async () => {
-  await Promise.all([loadEvent(), loadInvitations(), loadVolunteers()])
+  await Promise.all([loadEvent(), loadInvitations(), loadVolunteers(), loadFinalVolunteers()])
 })
 </script>
 
 <template>
-  <StaffShell :title="event?.title ?? 'Dettaglio evento'" subtitle="Gestisci dettagli, inviti e risposte dei volontari.">
+  <StaffShell :title="event?.title ?? 'Dettaglio evento'" subtitle="Gestisci dettagli, inviti e staff dei volontari.">
     <div class="page-toolbar">
       <button class="secondary-button" type="button" @click="router.push('/events')">
         ← Torna agli eventi
@@ -294,253 +353,253 @@ onMounted(async () => {
 
     <p v-if="eventError" class="error-text page-feedback">{{ eventError }}</p>
 
-    <!-- Event info -->
-    <div v-if="event" class="detail-grid">
-      <section class="list-card detail-card">
-        <div class="section-header">
-          <strong>Dettagli evento</strong>
-        </div>
-        <dl class="detail-list">
-          <div class="detail-row">
-            <dt>Data</dt>
-            <dd>{{ formatDate(event.starts_at) }}</dd>
-          </div>
-          <div class="detail-row">
-            <dt>Orario</dt>
-            <dd>{{ formatTime(event.starts_at) }} – {{ formatTime(event.ends_at) }}</dd>
-          </div>
-          <div class="detail-row">
-            <dt>Luogo</dt>
-            <dd>{{ event.location }}</dd>
-          </div>
-          <div class="detail-row">
-            <dt>Posti richiesti</dt>
-            <dd>{{ event.slots_needed }}</dd>
-          </div>
-          <div v-if="event.description" class="detail-row">
-            <dt>Note</dt>
-            <dd class="muted">{{ event.description }}</dd>
-          </div>
-          <div class="detail-row">
-            <dt>Creato il</dt>
-            <dd class="muted">{{ formatDateTime(event.created_at) }}</dd>
-          </div>
-        </dl>
-      </section>
-
-      <!-- Invitations -->
-      <section class="list-card detail-card">
-        <div class="section-header">
-          <strong>Inviti ({{ invitations.length }})</strong>
-          <span v-if="isLoadingInvitations" class="muted" style="font-size:0.8rem">Caricamento…</span>
-        </div>
-
-        <ul v-if="invitations.length" class="list">
-          <li v-for="inv in invitations" :key="inv.id">
-            <div>
-              <strong>{{ volunteers.find(v => v.id === inv.volunteer_id)?.full_name ?? inv.volunteer_id.slice(0, 8) }}</strong>
-              <p v-if="inv.note" class="muted" style="font-size:0.82rem">{{ inv.note }}</p>
-              <p v-if="inv.responded_at" class="muted" style="font-size:0.78rem">
-                Risposto: {{ formatDateTime(inv.responded_at) }}
-              </p>
+    <div v-if="event" class="detail-layout">
+      <!-- Main column: volunteers table -->
+      <div class="detail-main">
+        <section class="surface-panel">
+          <div class="panel-header">
+            <div class="title-with-stats">
+              <span class="section-title">Volontari</span>
+              <div class="stat-chips">
+                <span class="pill">{{ counts.invited }} invitati</span>
+                <span class="pill pill--success">{{ counts.available }} disponibili</span>
+                <span class="pill pill--danger">{{ counts.unavailable }} non disp.</span>
+                <span class="pill pill--accent">{{ counts.staffed }} in staff</span>
+              </div>
             </div>
-            <div>
-              <span :class="['pill', responseColors[inv.response]]">
-                {{ responseLabelMap[inv.response] ?? inv.response }}
+            <button class="primary-button" type="button" @click="openInvite">
+              + Invita volontari
+            </button>
+          </div>
+
+          <!-- Bulk action bar -->
+          <transition name="fade">
+            <div v-if="selectedIds.size > 0" class="bulk-bar">
+              <span class="bulk-count">{{ selectedIds.size }} selezionati</span>
+              <div class="bulk-actions">
+                <button
+                  class="secondary-button"
+                  type="button"
+                  :disabled="!canStaffSelection || isStaffing"
+                  :title="canStaffSelection ? '' : 'Solo i volontari disponibili possono essere messi in staff'"
+                  @click="staffSelected"
+                >
+                  Metti in staff
+                </button>
+                <button
+                  class="secondary-button"
+                  type="button"
+                  :disabled="!canUnstaffSelection || isStaffing"
+                  @click="unstaffSelected"
+                >
+                  Rimuovi dallo staff
+                </button>
+                <button class="ghost-button ghost-button--xs" type="button" @click="selectedIds = new Set()">
+                  Annulla
+                </button>
+              </div>
+            </div>
+          </transition>
+
+          <p v-if="tableSuccess" class="pill pill--success panel-feedback">{{ tableSuccess }}</p>
+          <p v-if="tableError" class="error-text panel-feedback">{{ tableError }}</p>
+
+          <div v-if="isLoadingInvitations" class="muted panel-pad">Caricamento…</div>
+
+          <div v-else-if="rows.length" class="vol-table vol-table--flush">
+            <div class="vol-thead">
+              <label class="vol-check">
+                <input type="checkbox" :checked="allSelected" @change="toggleSelectAll" />
+              </label>
+              <span>Volontario</span>
+              <span class="vol-col-state">Stato</span>
+              <span class="vol-col-actions">Azioni</span>
+            </div>
+
+            <div
+              v-for="row in rows"
+              :key="row.volunteer.id"
+              class="vol-trow"
+              :class="{ selected: selectedIds.has(row.volunteer.id) }"
+            >
+              <label class="vol-check">
+                <input
+                  type="checkbox"
+                  :checked="selectedIds.has(row.volunteer.id)"
+                  @change="toggleRow(row.volunteer.id)"
+                />
+              </label>
+              <div class="vol-identity">
+                <strong>{{ row.volunteer.full_name }}</strong>
+                <span class="muted text-sm">{{ row.volunteer.phone_e164 }}</span>
+                <span v-if="row.invitation.responded_at" class="muted text-xs">
+                  Risposto: {{ formatDateTime(row.invitation.responded_at) }}
+                </span>
+              </div>
+              <div class="vol-col-state">
+                <span :class="['pill', stateMeta[row.state].pill]">{{ stateMeta[row.state].label }}</span>
+              </div>
+              <div class="vol-col-actions">
+                <button
+                  v-if="row.state === 'available'"
+                  class="ghost-button ghost-button--xs"
+                  type="button"
+                  :disabled="isStaffing"
+                  @click="staffOne(row)"
+                >
+                  Metti in staff
+                </button>
+                <button
+                  v-else-if="row.state === 'staffed'"
+                  class="ghost-button ghost-button--xs"
+                  type="button"
+                  :disabled="isStaffing"
+                  @click="unstaffOne(row)"
+                >
+                  Rimuovi
+                </button>
+                <a :href="row.invitation.response_url" target="_blank" class="link-small">Link →</a>
+              </div>
+            </div>
+          </div>
+
+          <div v-else class="empty-state">
+            <p class="muted">Nessun volontario invitato ancora.</p>
+            <button class="primary-button" type="button" @click="openInvite">+ Invita volontari</button>
+          </div>
+        </section>
+      </div>
+
+      <!-- Right rail: event properties (Linear-style) -->
+      <aside class="detail-rail">
+        <div class="rail-group">
+          <span class="rail-label">Proprietà</span>
+          <div class="rail-row">
+            <svg class="rail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /></svg>
+            <span class="rail-value">{{ statusLabelMap[event.status] ?? event.status }}</span>
+          </div>
+          <div class="rail-row">
+            <svg class="rail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M3 12h18M3 17h18" /></svg>
+            <span class="rail-value">{{ typeLabelMap[eventType] }}</span>
+          </div>
+          <div class="rail-row">
+            <svg class="rail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
+            <span class="rail-value">{{ formatDate(event.starts_at) }}</span>
+          </div>
+          <div class="rail-row">
+            <svg class="rail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+            <span class="rail-value">{{ formatTime(event.starts_at) }} – {{ formatTime(event.ends_at) }}</span>
+          </div>
+          <div class="rail-row">
+            <svg class="rail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 6-9 12-9 12s-9-6-9-12a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></svg>
+            <span class="rail-value">{{ event.location }}</span>
+          </div>
+        </div>
+
+        <div class="rail-group">
+          <span class="rail-label">Staff</span>
+          <div class="rail-row">
+            <svg class="rail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /></svg>
+            <span class="rail-value">
+              <span class="staff-count" :class="{ full: counts.staffed >= event.slots_needed }">
+                {{ counts.staffed }} / {{ event.slots_needed }}
               </span>
-              <p style="margin-top:0.35rem">
-                <a :href="inv.response_url" target="_blank" class="link-small">Apri link →</a>
-              </p>
-            </div>
-          </li>
-        </ul>
-
-        <p v-else-if="!isLoadingInvitations" class="muted" style="margin-top:0.85rem;font-size:0.88rem">
-          Nessun invito inviato ancora.
-        </p>
-      </section>
-
-      <!-- Custom message to invited volunteers -->
-      <section class="list-card detail-card detail-card--full">
-        <div class="section-header">
-          <strong>Messaggio personalizzato</strong>
-          <div style="display:flex;gap:0.5rem;align-items:center">
-            <span v-if="customMsgSelectedIds.size > 0" class="pill">{{ customMsgSelectedIds.size }} destinatari</span>
-            <button class="ghost-button" style="font-size:0.78rem;padding:0.25rem 0.6rem" type="button" @click="selectAllInvited">Seleziona tutti</button>
-            <button v-if="customMsgSelectedIds.size > 0" class="ghost-button" style="font-size:0.78rem;padding:0.25rem 0.6rem" type="button" @click="clearCustomMsgSelection">Deseleziona</button>
+              <span class="rail-muted">posti</span>
+            </span>
           </div>
-        </div>
-
-        <div class="composer-grid" style="margin-top:1rem">
-          <!-- Left: invited volunteer picker -->
-          <div class="composer-volunteers">
-            <p class="composer-label">Volontari invitati</p>
-            <p v-if="invitedVolunteers().length === 0" class="muted" style="font-size:0.88rem;margin-top:0.5rem">
-              Nessun volontario invitato ancora.
-            </p>
-            <ul v-else class="list">
-              <li
-                v-for="vol in invitedVolunteers()"
-                :key="vol.id"
-                class="volunteer-row"
-                :class="{ selected: customMsgSelectedIds.has(vol.id) }"
-                @click="toggleCustomMsg(vol.id); customMsgPreviewId = vol.id"
-              >
-                <div>
-                  <strong>{{ vol.full_name }}</strong>
-                  <p class="muted" style="font-size:0.82rem">{{ vol.phone_e164 }}</p>
-                </div>
-                <div style="display:flex;align-items:center;gap:0.5rem">
-                  <span
-                    :class="['pill', responseColors[invitations.find(i => i.volunteer_id === vol.id)?.response ?? 'pending']]"
-                    style="font-size:0.7rem"
-                  >
-                    {{ responseLabelMap[invitations.find(i => i.volunteer_id === vol.id)?.response ?? 'pending'] }}
-                  </span>
-                  <span class="check-mark">{{ customMsgSelectedIds.has(vol.id) ? '✓' : '' }}</span>
-                </div>
-              </li>
-            </ul>
-          </div>
-
-          <!-- Middle: message editor -->
-          <div class="composer-editor">
-            <p class="composer-label" style="margin-bottom:0.5rem">Messaggio</p>
-            <textarea
-              v-model="customMsgText"
-              class="message-editor"
-              rows="14"
-              placeholder="Scrivi qui il tuo messaggio personalizzato…&#10;&#10;Usa {nome}, {cognome}, {titolo}, {luogo} per personalizzarlo."
-            />
-            <p class="composer-hint">
-              Variabili: <code>{nome}</code> <code>{cognome}</code> <code>{titolo}</code> <code>{luogo}</code>
-            </p>
-          </div>
-
-          <!-- Right: preview + copy -->
-          <div class="composer-preview">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem">
-              <p class="composer-label">Anteprima</p>
-              <select
-                v-if="invitedVolunteers().length"
-                v-model="customMsgPreviewId"
-                class="input-like"
-                style="font-size:0.78rem;padding:0.2rem 0.5rem;border-radius:6px"
-              >
-                <option :value="null">— primo selezionato —</option>
-                <option v-for="vol in invitedVolunteers()" :key="vol.id" :value="vol.id">
-                  {{ vol.full_name }}
-                </option>
-              </select>
-            </div>
-            <div class="wa-bubble-wrap">
-              <div class="wa-bubble">
-                <pre class="wa-text">{{ customMsgRendered() || 'Il messaggio apparirà qui…' }}</pre>
-              </div>
-            </div>
-
-            <div style="margin-top:0.85rem;display:flex;gap:0.5rem;flex-wrap:wrap">
-              <button
-                class="primary-button"
-                type="button"
-                :disabled="!customMsgText || customMsgSelectedIds.size === 0"
-                @click="copyCustomMsg"
-              >
-                {{ customMsgCopied ? '✓ Copiato!' : '📋 Copia testo' }}
-              </button>
-              <p class="muted" style="font-size:0.78rem;align-self:center">
-                Seleziona un volontario per copiare il messaggio personalizzato
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- Invite volunteers + message composer -->
-      <section class="list-card detail-card detail-card--full">
-        <div class="section-header">
-          <strong>Componi messaggio di invito</strong>
-          <span v-if="selectedVolunteerIds.size > 0" class="pill">{{ selectedVolunteerIds.size }} selezionati</span>
-        </div>
-
-        <div class="composer-grid">
-          <!-- Left: volunteer picker -->
-          <div class="composer-volunteers">
-            <p class="composer-label">Seleziona volontari</p>
-            <p v-if="isLoadingVolunteers" class="muted" style="font-size:0.88rem">Caricamento…</p>
-            <ul v-else-if="uninvitedVolunteers().length" class="list">
-              <li
-                v-for="vol in uninvitedVolunteers()"
-                :key="vol.id"
-                class="volunteer-row"
-                :class="{ selected: selectedVolunteerIds.has(vol.id) }"
-                @click="toggleVolunteer(vol.id); previewVolunteerId = vol.id"
-              >
-                <div>
-                  <strong>{{ vol.full_name }}</strong>
-                  <p class="muted" style="font-size:0.82rem">{{ vol.phone_e164 }}</p>
-                </div>
-                <div style="display:flex;align-items:center;gap:0.5rem">
-                  <span v-if="vol.whatsapp_opt_in" class="pill pill--success" style="font-size:0.7rem">WA</span>
-                  <span class="check-mark">{{ selectedVolunteerIds.has(vol.id) ? '✓' : '' }}</span>
-                </div>
-              </li>
-            </ul>
-            <p v-else-if="!isLoadingVolunteers" class="muted" style="font-size:0.88rem;margin-top:0.75rem">
-              Tutti i volontari sono già stati invitati.
-            </p>
-          </div>
-
-          <!-- Middle: template editor -->
-          <div class="composer-editor">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem">
-              <p class="composer-label">Modello messaggio</p>
-              <button class="ghost-button" style="font-size:0.78rem;padding:0.25rem 0.6rem" type="button" @click="resetTemplate">↺ Ripristina</button>
-            </div>
-            <textarea v-model="messageTemplate" class="message-editor" rows="14" />
-            <p class="composer-hint">
-              Variabili: <code>{nome}</code> <code>{titolo}</code> <code>{data}</code> <code>{orario}</code> <code>{luogo}</code> <code>{link}</code>
-            </p>
-          </div>
-
-          <!-- Right: live preview -->
-          <div class="composer-preview">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem">
-              <p class="composer-label">Anteprima WhatsApp</p>
-              <select
-                v-if="uninvitedVolunteers().length"
-                v-model="previewVolunteerId"
-                class="input-like"
-                style="font-size:0.78rem;padding:0.2rem 0.5rem;border-radius:6px"
-              >
-                <option :value="null">— primo disponibile —</option>
-                <option v-for="vol in uninvitedVolunteers()" :key="vol.id" :value="vol.id">
-                  {{ vol.full_name }}
-                </option>
-              </select>
-            </div>
-            <div class="wa-bubble-wrap">
-              <div class="wa-bubble">
-                <pre class="wa-text">{{ previewMessage() }}</pre>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <p v-if="inviteSuccess" class="pill page-feedback" style="margin-top:0.85rem">{{ inviteSuccess }}</p>
-        <p v-if="inviteError" class="error-text page-feedback" style="margin-top:0.85rem">{{ inviteError }}</p>
-
-        <div style="margin-top:1rem;display:flex;gap:0.75rem;align-items:center">
-          <button
-            class="primary-button"
-            type="button"
-            :disabled="selectedVolunteerIds.size === 0 || isSendingInvitations"
-            @click="sendInvitations"
-          >
-            {{ isSendingInvitations ? 'Invio in corso…' : `Invia ${selectedVolunteerIds.size || ''} invito/i` }}
+          <button class="rail-row rail-row--button" type="button" @click="openInvite">
+            <svg class="rail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14" /></svg>
+            <span class="rail-value rail-action">Invita volontari</span>
           </button>
-          <span v-if="selectedVolunteerIds.size === 0" class="muted" style="font-size:0.82rem">Seleziona almeno un volontario</span>
         </div>
+
+        <div class="rail-group">
+          <span class="rail-label">Candidature</span>
+          <div class="rail-row">
+            <span class="rail-dot rail-dot--success" aria-hidden="true" />
+            <span class="rail-value">Adesioni</span>
+            <span class="rail-count">{{ counts.available + counts.staffed }}</span>
+          </div>
+          <div class="rail-row">
+            <span class="rail-dot" aria-hidden="true" />
+            <span class="rail-value">In attesa</span>
+            <span class="rail-count">{{ counts.invited }}</span>
+          </div>
+          <div class="rail-row">
+            <span class="rail-dot rail-dot--danger" aria-hidden="true" />
+            <span class="rail-value">Non disponibili</span>
+            <span class="rail-count">{{ counts.unavailable }}</span>
+          </div>
+        </div>
+
+        <div v-if="eventNotes" class="rail-group">
+          <span class="rail-label">Note</span>
+          <p class="rail-note">{{ eventNotes }}</p>
+        </div>
+
+        <div class="rail-group">
+          <span class="rail-label">Attività</span>
+          <div class="rail-row">
+            <svg class="rail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+            <span class="rail-value rail-muted">Creato {{ formatDateTime(event.created_at) }}</span>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Invite modal -->
+    <div v-if="isInviteOpen" class="modal-backdrop" @click.self="closeInvite">
+      <section class="modal-sheet modal-sheet--sm">
+        <header class="modal-head">
+          <div class="breadcrumb">
+            <span>Volontari</span>
+            <span class="sep">/</span>
+            <span class="breadcrumb-active">Invita</span>
+          </div>
+          <button class="modal-close" type="button" aria-label="Chiudi" @click="closeInvite">×</button>
+        </header>
+
+        <div class="modal-scroll">
+          <p v-if="isLoadingVolunteers" class="muted muted-line">Caricamento…</p>
+          <p v-else-if="uninvitedVolunteers.length === 0" class="muted muted-line">
+            Tutti i volontari sono già stati invitati.
+          </p>
+          <ul v-else class="list invite-list">
+            <li
+              v-for="vol in uninvitedVolunteers"
+              :key="vol.id"
+              class="volunteer-row"
+              :class="{ selected: inviteSelectedIds.has(vol.id) }"
+              @click="toggleInvite(vol.id)"
+            >
+              <div>
+                <strong>{{ vol.full_name }}</strong>
+                <p class="muted text-sm">{{ vol.phone_e164 }}</p>
+              </div>
+              <div class="header-actions">
+                <span v-if="vol.whatsapp_opt_in" class="pill pill--success text-xs">WA</span>
+                <span class="check-mark">{{ inviteSelectedIds.has(vol.id) ? '✓' : '' }}</span>
+              </div>
+            </li>
+          </ul>
+
+          <p v-if="inviteError" class="error-text page-feedback">{{ inviteError }}</p>
+        </div>
+
+        <footer class="modal-foot">
+          <span class="muted text-sm">{{ inviteSelectedIds.size }} selezionati</span>
+          <div class="foot-actions">
+            <button class="ghost-button" type="button" @click="closeInvite">Annulla</button>
+            <button
+              class="primary-button"
+              type="button"
+              :disabled="inviteSelectedIds.size === 0 || isSendingInvitations"
+              @click="sendInvitations"
+            >
+              {{ isSendingInvitations ? 'Invio…' : `Invia ${inviteSelectedIds.size || ''} invito/i` }}
+            </button>
+          </div>
+        </footer>
       </section>
     </div>
   </StaffShell>

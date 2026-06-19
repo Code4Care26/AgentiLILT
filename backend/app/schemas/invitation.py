@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime
 
 from pydantic import BaseModel, Field
@@ -11,9 +12,9 @@ class InvitationCreate(BaseModel):
 
 
 class InvitationRead(BaseModel):
-    id: str
-    event_id: str
-    volunteer_id: str
+    id: uuid.UUID
+    event_id: uuid.UUID
+    volunteer_id: uuid.UUID
     response: InvitationResponse
     note: str | None
     responded_at: datetime | None

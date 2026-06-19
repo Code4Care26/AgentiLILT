@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime
 
 from pydantic import BaseModel, Field
@@ -16,7 +17,7 @@ class EventCreate(BaseModel):
 
 
 class EventRead(BaseModel):
-    id: str
+    id: uuid.UUID
     title: str
     description: str | None
     location: str
