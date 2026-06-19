@@ -709,6 +709,75 @@ p {
     margin: 0.85rem 1rem 0;
 }
 
+/* ── Alerts ────────────────────────────────────────────────────── */
+.alert {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.55rem;
+    padding: 0.6rem 0.8rem;
+    border-radius: var(--radius-sm);
+    font-size: 0.85rem;
+    line-height: 1.45;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--ink-soft);
+}
+
+.alert-icon {
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 1;
+    color: #fff;
+    margin-top: 0.05rem;
+}
+
+.alert--info {
+    background: rgba(94, 92, 230, 0.06);
+    border-color: rgba(94, 92, 230, 0.22);
+    color: #4a48b8;
+}
+
+.alert--info .alert-icon {
+    background: #5e5ce6;
+    font-style: italic;
+    font-family: Georgia, serif;
+}
+
+.alert--success {
+    background: rgba(63, 166, 106, 0.08);
+    border-color: rgba(63, 166, 106, 0.25);
+    color: #2d7a4f;
+}
+
+.alert--success .alert-icon {
+    background: var(--success);
+}
+
+.alert--error {
+    background: rgba(214, 69, 69, 0.07);
+    border-color: rgba(214, 69, 69, 0.25);
+    color: #c0392b;
+}
+
+.alert--error .alert-icon {
+    background: #d64545;
+}
+
+.rail-hint {
+    color: var(--muted);
+    font-size: 0.78rem;
+    line-height: 1.45;
+    margin-top: 0.35rem;
+    padding: 0 0.4rem;
+}
+
 /* ── Properties rail (Linear-style) ────────────────────────────── */
 .rail-group {
     display: flex;

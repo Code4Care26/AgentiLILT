@@ -18,4 +18,3 @@ class Volunteer(TimestampMixin, Base):
     whatsapp_opt_in: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
     invitations = relationship("Invitation", back_populates="volunteer")
-    final_event_selections = relationship("EventFinalVolunteer", back_populates="volunteer", cascade="all, delete-orphan")

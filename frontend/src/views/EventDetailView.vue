@@ -156,6 +156,15 @@ const counts = computed(() => {
   return c
 })
 
+const staffNudge = computed(() => {
+  if (rows.value.length === 0) return ''
+  if (counts.value.staffed > 0) return ''
+  if (counts.value.available > 0) {
+    return `Hai ${counts.value.available} volontario/i disponibile/i. Selezionali e premi “Metti in staff” per poterli contattare.`
+  }
+  return 'Nessun volontario disponibile per ora. Attendi le risposte agli inviti prima di comporre lo staff.'
+})
+
 // ── Selection + bulk actions ───────────────────────────────────────────────────
 
 const selectedIds = ref<Set<string>>(new Set())
@@ -581,6 +590,34 @@ onMounted(async () => {
     <div v-if="event" class="detail-layout">
       <!-- Main column: volunteers table -->
       <div class="detail-main">
+        <!-- Message history -->
+        <section class="surface-panel">
+          <div class="panel-header">
+            <span class="section-title">Storico messaggi</span>
+            <span class="pill">{{ messages.length }}</span>
+          </div>
+
+          <div v-if="messages.length" class="msg-history">
+            <div v-for="m in messages" :key="m.id" class="msg-item">
+              <div class="msg-head">
+                <span class="pill text-xs">{{ kindLabelMap[m.kind] ?? m.kind }}</span>
+                <strong class="msg-to">{{ m.recipient_name ?? m.to_phone }}</strong>
+                <span class="muted text-xs">{{ m.to_phone }}</span>
+                <span
+                  class="pill text-xs"
+                  :class="m.status === 'sent' ? 'pill--success' : 'pill--danger'"
+                >
+                  {{ m.status === 'sent' ? 'Inviato' : 'Fallito' }}
+                </span>
+                <span class="muted text-xs msg-time">{{ formatDateTimeFull(m.created_at) }}</span>
+              </div>
+              <p class="msg-body">{{ m.body }}</p>
+            </div>
+          </div>
+
+          <div v-else class="panel-pad muted">Nessun messaggio inviato ancora.</div>
+        </section>
+
         <section class="surface-panel">
           <div class="panel-header">
             <div class="title-with-stats">
@@ -597,8 +634,22 @@ onMounted(async () => {
             </button>
           </div>
 
-          <p v-if="tableSuccess" class="pill pill--success panel-feedback">{{ tableSuccess }}</p>
-          <p v-if="tableError" class="error-text panel-feedback">{{ tableError }}</p>
+          <transition name="fade">
+            <div v-if="tableSuccess" class="alert alert--success panel-feedback">
+              <span class="alert-icon">✓</span>
+              <span>{{ tableSuccess }}</span>
+            </div>
+          </transition>
+          <transition name="fade">
+            <div v-if="tableError" class="alert alert--error panel-feedback">
+              <span class="alert-icon">!</span>
+              <span>{{ tableError }}</span>
+            </div>
+          </transition>
+          <div v-if="staffNudge" class="alert alert--info panel-feedback">
+            <span class="alert-icon">i</span>
+            <span>{{ staffNudge }}</span>
+          </div>
 
           <div v-if="isLoadingInvitations" class="muted panel-pad">Caricamento…</div>
 
@@ -641,34 +692,6 @@ onMounted(async () => {
             <p class="muted">Nessun volontario invitato ancora.</p>
             <button class="primary-button" type="button" @click="openInvite">+ Invita volontari</button>
           </div>
-        </section>
-
-        <!-- Message history -->
-        <section class="surface-panel">
-          <div class="panel-header">
-            <span class="section-title">Storico messaggi</span>
-            <span class="pill">{{ messages.length }}</span>
-          </div>
-
-          <div v-if="messages.length" class="msg-history">
-            <div v-for="m in messages" :key="m.id" class="msg-item">
-              <div class="msg-head">
-                <span class="pill text-xs">{{ kindLabelMap[m.kind] ?? m.kind }}</span>
-                <strong class="msg-to">{{ m.recipient_name ?? m.to_phone }}</strong>
-                <span class="muted text-xs">{{ m.to_phone }}</span>
-                <span
-                  class="pill text-xs"
-                  :class="m.status === 'sent' ? 'pill--success' : 'pill--danger'"
-                >
-                  {{ m.status === 'sent' ? 'Inviato' : 'Fallito' }}
-                </span>
-                <span class="muted text-xs msg-time">{{ formatDateTimeFull(m.created_at) }}</span>
-              </div>
-              <p class="msg-body">{{ m.body }}</p>
-            </div>
-          </div>
-
-          <div v-else class="panel-pad muted">Nessun messaggio inviato ancora.</div>
         </section>
       </div>
 
@@ -713,10 +736,19 @@ onMounted(async () => {
             <svg class="rail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14" /></svg>
             <span class="rail-value rail-action">Invita volontari</span>
           </button>
-          <button class="rail-row rail-row--button" type="button" :disabled="counts.staffed === 0" @click="openStaffMessage()">
+          <button
+            class="rail-row rail-row--button"
+            type="button"
+            :disabled="counts.staffed === 0"
+            :title="counts.staffed === 0 ? 'Aggiungi prima dei volontari allo staff' : ''"
+            @click="openStaffMessage()"
+          >
             <svg class="rail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" /></svg>
             <span class="rail-value rail-action">Invia messaggio allo staff</span>
           </button>
+          <p v-if="counts.staffed === 0" class="rail-note rail-hint">
+            Nessun volontario in staff. Seleziona dei volontari disponibili e premi “Metti in staff” per poterli contattare.
+          </p>
         </div>
 
         <div class="rail-group">
@@ -864,9 +896,10 @@ onMounted(async () => {
           <!-- Left: recipients (read-only list) -->
           <div class="compose-picker">
             <p class="composer-label">Destinatari ({{ msgRecipients.length }})</p>
-            <p v-if="msgRecipients.length === 0" class="muted muted-line">
-              Nessun volontario in staff.
-            </p>
+            <div v-if="msgRecipients.length === 0" class="alert alert--info">
+              <span class="alert-icon">i</span>
+              <span>Nessun volontario in staff da contattare. Chiudi e metti prima dei volontari in staff.</span>
+            </div>
             <ul v-else class="list invite-list">
               <li v-for="vol in msgRecipients" :key="vol.id" class="volunteer-row">
                 <div>

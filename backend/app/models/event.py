@@ -32,4 +32,3 @@ class Event(TimestampMixin, Base):
     )
 
     invitations = relationship("Invitation", back_populates="event")
-    final_volunteers = relationship("EventFinalVolunteer", back_populates="event", cascade="all, delete-orphan")
