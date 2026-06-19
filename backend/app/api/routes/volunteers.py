@@ -29,14 +29,19 @@ def _parse_volunteer_id(volunteer_id: str) -> uuid.UUID:
     try:
         return uuid.UUID(volunteer_id)
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid volunteer id") from exc
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Invalid volunteer id",
+        ) from exc
 
 
 def _parse_event_id(event_id: str) -> uuid.UUID:
     try:
         return uuid.UUID(event_id)
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid event id") from exc
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid event id"
+        ) from exc
 
 
 def _build_volunteer_detail(db: Session, volunteer: Volunteer) -> VolunteerDetailRead:
@@ -44,17 +49,22 @@ def _build_volunteer_detail(db: Session, volunteer: Volunteer) -> VolunteerDetai
     selected_counts = {
         event_id: count
         for event_id, count in db.execute(
-            select(EventAssignment.event_id, func.count(EventAssignment.id))
-            .group_by(EventAssignment.event_id)
+            select(EventAssignment.event_id, func.count(EventAssignment.id)).group_by(
+                EventAssignment.event_id
+            )
         ).all()
     }
 
     associated_event_ids = set(
         db.scalars(
-            select(EventAssignment.event_id).where(EventAssignment.volunteer_id == volunteer.id)
+            select(EventAssignment.event_id).where(
+                EventAssignment.volunteer_id == volunteer.id
+            )
         ).all()
     )
-    associated_events = [event for event in all_events if event.id in associated_event_ids]
+    associated_events = [
+        event for event in all_events if event.id in associated_event_ids
+    ]
 
     associated_groups: list[VolunteerGroupSummary] = []
     available_groups: list[VolunteerGroupSummary] = []
@@ -122,13 +132,108 @@ def create_volunteer(
     return VolunteerRead.model_validate(volunteer)
 
 
+@router.put("/{volunteer_id}", response_model=VolunteerRead)
+def update_volunteer(
+    volunteer_id: str,
+    payload: ContactCreate,
+    db: Session = Depends(get_db),
+    _: StaffUser = Depends(get_current_staff),
+) -> VolunteerRead:
+    volunteer_uuid = _parse_volunteer_id(volunteer_id)
+    volunteer = db.get(Volunteer, volunteer_uuid)
+    if volunteer is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Volunteer not found"
+        )
+
+    existing = db.scalar(
+        select(Volunteer).where(
+            Volunteer.phone_e164 == payload.phone, Volunteer.id != volunteer_uuid
+        )
+    )
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A volunteer with this phone number already exists.",
+        )
+
+    volunteer.full_name = payload.name
+    volunteer.phone_e164 = payload.phone
+    volunteer.email = payload.email or None
+    volunteer.whatsapp_opt_in = payload.whatsapp_opt_in
+
+    db.commit()
+    db.refresh(volunteer)
+    return VolunteerRead.model_validate(volunteer)
+
+
 @router.get("", response_model=list[VolunteerRead])
 def list_volunteers(
     db: Session = Depends(get_db),
     _: StaffUser = Depends(get_current_staff),
 ) -> list[VolunteerRead]:
-    volunteers = db.scalars(select(Volunteer).order_by(Volunteer.created_at.desc())).all()
-    return [VolunteerRead.model_validate(v) for v in volunteers]
+    volunteers = db.scalars(
+        select(Volunteer).order_by(Volunteer.created_at.desc())
+    ).all()
+    volunteer_ids = [volunteer.id for volunteer in volunteers]
+    assignment_stats: dict[uuid.UUID, dict[str, object]] = {
+        volunteer_id: {
+            "assignment_count": 0,
+            "volunteered_hours": 0.0,
+            "last_event_title": None,
+            "last_event_at": None,
+        }
+        for volunteer_id in volunteer_ids
+    }
+
+    if volunteer_ids:
+        assignment_rows = db.execute(
+            select(
+                EventAssignment.volunteer_id,
+                Event.title,
+                Event.starts_at,
+                Event.ends_at,
+            )
+            .join(Event, Event.id == EventAssignment.event_id)
+            .where(EventAssignment.volunteer_id.in_(volunteer_ids))
+        ).all()
+
+        for volunteer_id, event_title, starts_at, ends_at in assignment_rows:
+            stats = assignment_stats[volunteer_id]
+            stats["assignment_count"] = int(stats["assignment_count"]) + 1
+            stats["volunteered_hours"] = round(
+                float(stats["volunteered_hours"])
+                + max((ends_at - starts_at).total_seconds() / 3600, 0),
+                1,
+            )
+            last_event_at = stats["last_event_at"]
+            if last_event_at is None or starts_at > last_event_at:
+                stats["last_event_title"] = event_title
+                stats["last_event_at"] = starts_at
+
+    result: list[VolunteerRead] = []
+    for volunteer in volunteers:
+        stats = assignment_stats.get(
+            volunteer.id,
+            {
+                "assignment_count": 0,
+                "volunteered_hours": 0.0,
+                "last_event_title": None,
+                "last_event_at": None,
+            },
+        )
+        volunteer_read = VolunteerRead.model_validate(volunteer)
+        volunteer_read.assignment_count = int(stats["assignment_count"])
+        volunteer_read.volunteered_hours = float(stats["volunteered_hours"])
+        volunteer_read.last_event_title = (
+            stats["last_event_title"]
+            if isinstance(stats["last_event_title"], str)
+            else None
+        )
+        volunteer_read.last_event_at = stats["last_event_at"]
+        result.append(volunteer_read)
+
+    return result
 
 
 @router.get("/{volunteer_id}/detail", response_model=VolunteerDetailRead)
@@ -140,7 +245,9 @@ def get_volunteer_detail(
     parsed_volunteer_id = _parse_volunteer_id(volunteer_id)
     volunteer = db.get(Volunteer, parsed_volunteer_id)
     if not volunteer:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Volunteer not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Volunteer not found"
+        )
 
     return _build_volunteer_detail(db, volunteer)
 
@@ -157,11 +264,15 @@ def assign_group_to_volunteer(
 
     volunteer = db.get(Volunteer, parsed_volunteer_id)
     if not volunteer:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Volunteer not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Volunteer not found"
+        )
 
     event = db.get(Event, parsed_event_id)
     if not event:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Event not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Event not found"
+        )
 
     existing_selection = db.scalar(
         select(EventAssignment).where(
@@ -173,10 +284,15 @@ def assign_group_to_volunteer(
         return _build_volunteer_detail(db, volunteer)
 
     selected_count = db.scalar(
-        select(func.count(EventAssignment.id)).where(EventAssignment.event_id == event.id)
+        select(func.count(EventAssignment.id)).where(
+            EventAssignment.event_id == event.id
+        )
     )
     if (selected_count or 0) >= event.slots_needed:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="The selected group is already full")
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The selected group is already full",
+        )
 
     conflicting_event = db.scalar(
         select(Event)
@@ -209,10 +325,16 @@ def import_volunteers(
 ) -> VolunteerImportResult:
     skipped: list[VolunteerImportSkipped] = []
 
-    requested_phones = {item.phone_e164.strip() for item in payload.volunteers if item.phone_e164.strip()}
+    requested_phones = {
+        item.phone_e164.strip()
+        for item in payload.volunteers
+        if item.phone_e164.strip()
+    }
     existing_by_phone: dict[str, Volunteer] = {}
     if requested_phones:
-        existing_models = db.scalars(select(Volunteer).where(Volunteer.phone_e164.in_(requested_phones))).all()
+        existing_models = db.scalars(
+            select(Volunteer).where(Volunteer.phone_e164.in_(requested_phones))
+        ).all()
         existing_by_phone = {model.phone_e164: model for model in existing_models}
 
     seen_in_payload: set[str] = set()

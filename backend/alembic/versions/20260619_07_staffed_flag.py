@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = "20260619_07"
-down_revision: Union[str, None] = "20260619_05"
+down_revision: Union[str, None] = "20260619_06"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
@@ -21,7 +21,9 @@ depends_on: Union[str, Sequence[str], None] = None
 def upgrade() -> None:
     op.add_column(
         "event_invitations",
-        sa.Column("is_staffed", sa.Boolean(), nullable=False, server_default=sa.false()),
+        sa.Column(
+            "is_staffed", sa.Boolean(), nullable=False, server_default=sa.false()
+        ),
     )
 
     # Drop the server-side default now that all rows have a value.

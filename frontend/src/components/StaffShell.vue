@@ -16,7 +16,7 @@ const navItems = [
   { to: '/events', label: 'Eventi', icon: 'calendar' },
   { to: '/volunteers', label: 'Volontari', icon: 'users' },
   { to: '/reports', label: 'Report ore', icon: 'chart' },
-  { to: '/messages', label: 'Test WhatsApp', icon: 'message' },
+  { to: '/messages', label: 'WhatsApp', icon: 'message' },
 ]
 
 const adminItem = { to: '/admin', label: 'Admin' }

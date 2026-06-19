@@ -6,9 +6,9 @@ from pydantic import BaseModel
 
 class MessageLogRead(BaseModel):
     id: uuid.UUID
-    event_id: uuid.UUID | None
-    volunteer_id: uuid.UUID | None
-    to_phone: str
+    recipient_id: uuid.UUID
+    recipient_type: str
+    to_phone: list[str] | None
     recipient_name: str | None
     body: str
     kind: str

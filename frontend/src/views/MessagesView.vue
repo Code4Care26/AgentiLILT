@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import axios from 'axios'
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 
 import client from '../api/client'
 import StaffShell from '../components/StaffShell.vue'
 
 type TestMessageRecord = {
   id: string
-  phone: string
+  recipients: string[]
   message: string
   recipient_name: string
   status: string
@@ -24,13 +24,44 @@ type WhatsAppMessageResponse = {
   }
 }
 
+type WhatsAppMessagesResponse = {
+  messages: WhatsAppMessageResponse[]
+}
+
+type WhatsAppRecipient = {
+  id: string | null
+  name: string
+  phone: string
+}
+
+type RecentMessageRecord = {
+  recipients: string[]
+  recipient_name: string
+  status: string
+}
+
 type Volunteer = {
   id: string
   full_name: string
   phone_e164: string
 }
 
+type EventSummary = {
+  id: string
+  title: string
+  location: string
+  starts_at: string
+}
+
+type InvitationRead = {
+  id: string
+  volunteer_id: string
+  response: 'pending' | 'accepted' | 'declined'
+}
+
 const form = reactive({
+  recipient_type: 'volunteer',
+  selected_recipient_id: '',
   phone: '',
   recipient_name: '',
   message: 'Ciao! Questo e un messaggio WhatsApp di prova inviato dalla dashboard staff LILT.',
@@ -41,6 +72,19 @@ const errorMessage = ref('')
 const successMessage = ref('')
 const messages = ref<TestMessageRecord[]>([])
 const volunteers = ref<Volunteer[]>([])
+const events = ref<EventSummary[]>([])
+const eventInvitations = ref<InvitationRead[]>([])
+const isLoadingEventVolunteers = ref(false)
+
+const selectedEventVolunteers = computed(() =>
+  eventInvitations.value
+    .map((invitation) => volunteers.value.find((volunteer) => volunteer.id === invitation.volunteer_id))
+    .filter((volunteer): volunteer is Volunteer => Boolean(volunteer)),
+)
+
+const formatRecentRecipients = (recipients: string[]) => recipients.join(', ')
+
+const formatRecipient = (recipient: WhatsAppRecipient) => `${recipient.name} (${recipient.phone})`
 
 const selectVolunteer = (volunteerId: string) => {
   const volunteer = volunteers.value.find((item) => item.id === volunteerId)
@@ -49,8 +93,62 @@ const selectVolunteer = (volunteerId: string) => {
     return
   }
 
+  eventInvitations.value = []
   form.phone = volunteer.phone_e164
   form.recipient_name = volunteer.full_name
+  form.selected_recipient_id = volunteer.id
+}
+
+const loadEventVolunteers = async (eventId: string) => {
+  isLoadingEventVolunteers.value = true
+  eventInvitations.value = []
+
+  try {
+    const response = await client.get<InvitationRead[]>(`/events/${eventId}/invitations`)
+    eventInvitations.value = response.data
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      errorMessage.value = error.response?.data?.detail ?? 'Impossibile caricare i volontari associati all\'evento'
+    } else {
+      errorMessage.value = 'Impossibile caricare i volontari associati all\'evento'
+    }
+  } finally {
+    isLoadingEventVolunteers.value = false
+  }
+}
+
+const selectEvent = (eventId: string) => {
+  const selectedEvent = events.value.find((item) => item.id === eventId)
+
+  if (!selectedEvent) {
+    return
+  }
+
+  form.phone = ''
+  form.recipient_name = selectedEvent.title
+  form.selected_recipient_id = selectedEvent.id
+  void loadEventVolunteers(selectedEvent.id)
+}
+
+const selectFirstRecipient = () => {
+  if (form.recipient_type === 'event') {
+    if (events.value.length > 0) {
+      selectEvent(events.value[0].id)
+    }
+    return
+  }
+
+  if (volunteers.value.length > 0) {
+    selectVolunteer(volunteers.value[0].id)
+  }
+}
+
+const handleRecipientTypeChange = () => {
+  eventInvitations.value = []
+  form.selected_recipient_id = ''
+  form.phone = ''
+  form.recipient_name = ''
+  selectFirstRecipient()
 }
 
 const loadVolunteers = async () => {
@@ -58,8 +156,8 @@ const loadVolunteers = async () => {
     const response = await client.get<Volunteer[]>('/volunteers')
     volunteers.value = response.data
 
-    if (volunteers.value.length > 0 && !form.phone) {
-      selectVolunteer(volunteers.value[0].id)
+    if (form.recipient_type === 'volunteer' && volunteers.value.length > 0 && !form.phone) {
+      selectFirstRecipient()
     }
   } catch (error) {
     if (axios.isAxiosError(error)) {
@@ -70,25 +168,86 @@ const loadVolunteers = async () => {
   }
 }
 
+const loadEvents = async () => {
+  try {
+    const response = await client.get<EventSummary[]>('/events')
+    events.value = response.data
+
+    if (form.recipient_type === 'event' && events.value.length > 0 && !form.selected_recipient_id) {
+      selectFirstRecipient()
+    }
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      errorMessage.value = error.response?.data?.detail ?? 'Impossibile caricare gli eventi'
+    } else {
+      errorMessage.value = 'Impossibile caricare gli eventi'
+    }
+  }
+}
+
 const submit = async () => {
   isSubmitting.value = true
   errorMessage.value = ''
   successMessage.value = ''
 
   try {
-    const response = await client.post<WhatsAppMessageResponse>('/whatsapp/message', {
-      to: form.phone,
-      message: form.message,
-    })
+    const recipients: WhatsAppRecipient[] = form.recipient_type === 'event'
+      ? selectedEventVolunteers.value.map((volunteer) => ({
+        id: volunteer.id,
+        name: volunteer.full_name,
+        phone: volunteer.phone_e164,
+      }))
+      : [{
+        id: form.selected_recipient_id,
+        name: form.recipient_name || 'Destinatario test',
+        phone: form.phone,
+      }]
+
+    if (recipients.length === 0 || recipients.some((recipient) => !recipient.phone)) {
+      errorMessage.value = form.recipient_type === 'event'
+        ? 'Nessun volontario associato a questo evento'
+        : 'Seleziona un destinatario'
+      return
+    }
+
+    const response = await client.post<WhatsAppMessagesResponse>(
+      '/whatsapp/messages',
+      {
+        event_id: form.recipient_type === 'event' ? form.selected_recipient_id : null,
+        event_name: form.recipient_type === 'event' ? form.recipient_name : null,
+        kind: 'custom',
+        messages: recipients.map((recipient) => ({
+          to: recipient.phone,
+          message: form.message,
+          volunteer_id: recipient.id,
+          recipient_name: recipient.name,
+        })),
+      },
+    )
+    const recentMessage: RecentMessageRecord = form.recipient_type === 'event'
+      ? {
+        recipients: recipients.map(formatRecipient),
+        recipient_name: form.recipient_name || 'Evento test',
+        status: response.data.messages.every((message) => message.received) ? 'received' : 'failed',
+      }
+      : {
+        recipients: [formatRecipient({
+          ...recipients[0],
+          phone: response.data.messages[0]?.meta_request.payload.to ?? recipients[0].phone,
+        })],
+        recipient_name: recipients[0].name,
+        status: response.data.messages[0]?.received ? 'received' : 'failed',
+      }
+
     messages.value = [{
       id: `msg-${Date.now()}`,
-      phone: response.data.meta_request.payload.to,
-      recipient_name: form.recipient_name || 'Destinatario test',
-      message: response.data.message,
-      status: response.data.received ? 'received' : 'failed',
+      recipients: recentMessage.recipients,
+      recipient_name: recentMessage.recipient_name,
+      message: form.message,
+      status: recentMessage.status,
       sent_at: new Date().toISOString(),
     }, ...messages.value]
-    successMessage.value = 'Messaggio inviato con successo'
+    successMessage.value = recipients.length === 1 ? 'Messaggio inviato con successo' : 'Messaggi inviati con successo'
     form.message = 'Ciao! Questo e un messaggio WhatsApp di prova inviato dalla dashboard staff LILT.'
   } catch (error) {
     if (axios.isAxiosError(error)) {
@@ -103,40 +262,59 @@ const submit = async () => {
 
 onMounted(() => {
   void loadVolunteers()
+  void loadEvents()
 })
 </script>
 
 <template>
   <StaffShell
-    title="Prova Messaggi WhatsApp"
+    title="Comunicazioni WhatsApp"
     subtitle="Testa l'invio di un messaggio personalizzato verso un numero volontario in mock locale."
   >
     <div class="two-column">
       <section class="list-card">
-        <div class="section-header">
-          <strong>Invio personalizzato</strong>
-          <span class="pill">Mock API</span>
-        </div>
-
         <form class="auth-form" @submit.prevent="submit">
           <label class="field">
-            <span>Volontario</span>
-            <select @change="selectVolunteer(($event.target as HTMLSelectElement).value)">
-              <option v-for="volunteer in volunteers" :key="volunteer.id" :value="volunteer.id">
-                {{ volunteer.full_name }} - {{ volunteer.phone_e164 }}
-              </option>
+            <span>Tipo destinatario</span>
+            <select v-model="form.recipient_type" @change="handleRecipientTypeChange">
+              <option value="volunteer">Volontario</option>
+              <option value="event">Evento</option>
             </select>
           </label>
 
           <label class="field">
-            <span>Numero di telefono</span>
-            <input v-model="form.phone" type="text" placeholder="Numero WhatsApp in formato internazionale" required />
+            <span>Destinatario</span>
+            <select
+              v-if="form.recipient_type === 'volunteer'"
+              v-model="form.selected_recipient_id"
+              @change="selectVolunteer(($event.target as HTMLSelectElement).value)"
+            >
+              <option v-for="volunteer in volunteers" :key="volunteer.id" :value="volunteer.id">
+                {{ volunteer.full_name }} - {{ volunteer.phone_e164 }}
+              </option>
+            </select>
+            <select
+              v-else
+              v-model="form.selected_recipient_id"
+              @change="selectEvent(($event.target as HTMLSelectElement).value)"
+            >
+              <option v-for="event in events" :key="event.id" :value="event.id">
+                {{ event.title }} - {{ event.location }}
+              </option>
+            </select>
           </label>
 
-          <label class="field">
-            <span>Nome destinatario</span>
-            <input v-model="form.recipient_name" type="text" placeholder="Nome destinatario" />
-          </label>
+          <div v-if="form.recipient_type === 'event'" class="event-recipient-list">
+            <span>Volontari associati</span>
+            <p v-if="isLoadingEventVolunteers" class="muted text-sm">Caricamento volontari...</p>
+            <ul v-else-if="selectedEventVolunteers.length > 0">
+              <li v-for="volunteer in selectedEventVolunteers" :key="volunteer.id">
+                <strong>{{ volunteer.full_name }}</strong>
+                <p class="muted text-sm">{{ volunteer.phone_e164 }}</p>
+              </li>
+            </ul>
+            <p v-else class="muted text-sm">Nessun volontario associato a questo evento.</p>
+          </div>
 
           <label class="field">
             <span>Testo del messaggio</span>
@@ -148,7 +326,7 @@ onMounted(() => {
           <p v-if="errorMessage" class="error-text">{{ errorMessage }}</p>
 
           <button class="primary-button" type="submit" :disabled="isSubmitting">
-            {{ isSubmitting ? 'Invio in corso...' : 'Invia messaggio test' }}
+            {{ isSubmitting ? 'Invio in corso...' : 'Invia messaggio' }}
           </button>
         </form>
       </section>
@@ -163,7 +341,7 @@ onMounted(() => {
           <li v-for="message in messages" :key="message.id">
             <div>
               <strong>{{ message.recipient_name }}</strong>
-              <p class="muted">{{ message.phone }}</p>
+              <p class="muted">{{ formatRecentRecipients(message.recipients) }}</p>
               <p>{{ message.message }}</p>
             </div>
             <div>

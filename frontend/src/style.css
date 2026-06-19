@@ -463,6 +463,34 @@ p {
     resize: vertical;
 }
 
+.event-recipient-list {
+    display: grid;
+    gap: 0.55rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    padding: 0.7rem;
+    background: var(--surface);
+}
+
+.event-recipient-list>span {
+    font-size: 0.8rem;
+    font-weight: 500;
+    color: var(--ink-soft);
+}
+
+.event-recipient-list ul {
+    display: grid;
+    gap: 0.55rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.event-recipient-list li {
+    display: grid;
+    gap: 0.1rem;
+}
+
 .switch-field {
     display: flex;
     align-items: center;

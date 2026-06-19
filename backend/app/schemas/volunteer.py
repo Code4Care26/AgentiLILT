@@ -43,6 +43,10 @@ class VolunteerRead(BaseModel):
     phone_e164: str
     email: str | None
     whatsapp_opt_in: bool
+    assignment_count: int = 0
+    volunteered_hours: float = 0
+    last_event_title: str | None = None
+    last_event_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 
