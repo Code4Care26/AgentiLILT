@@ -20,8 +20,17 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    event_status = sa.Enum("draft", "open", "closed", "completed", name="event_status")
-    invitation_response = sa.Enum("pending", "accepted", "declined", name="invitation_response")
+    event_status = postgresql.ENUM(
+        "draft", "open", "closed", "completed",
+        name="event_status",
+        create_type=False,
+    )
+    invitation_response = postgresql.ENUM(
+        "pending", "accepted", "declined",
+        name="invitation_response",
+        create_type=False,
+    )
+
     event_status.create(op.get_bind(), checkfirst=True)
     invitation_response.create(op.get_bind(), checkfirst=True)
 
@@ -96,7 +105,6 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
     )
 
-
 def downgrade() -> None:
     op.drop_table("audit_logs")
     op.drop_table("event_invitations")
@@ -106,7 +114,16 @@ def downgrade() -> None:
     op.drop_index(op.f("ix_staff_users_email"), table_name="staff_users")
     op.drop_table("staff_users")
 
-    invitation_response = sa.Enum("pending", "accepted", "declined", name="invitation_response")
-    event_status = sa.Enum("draft", "open", "closed", "completed", name="event_status")
+    invitation_response = postgresql.ENUM(
+        "pending", "accepted", "declined",
+        name="invitation_response",
+        create_type=False,
+    )
+    event_status = postgresql.ENUM(
+        "draft", "open", "closed", "completed",
+        name="event_status",
+        create_type=False,
+    )
+
     invitation_response.drop(op.get_bind(), checkfirst=True)
     event_status.drop(op.get_bind(), checkfirst=True)
