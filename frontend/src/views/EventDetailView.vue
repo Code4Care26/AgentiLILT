@@ -66,6 +66,14 @@ type MessageLog = {
   created_at: string
 }
 
+type WhatsAppMessageResponse = {
+  received: boolean
+}
+
+type WhatsAppMessagesResponse = {
+  messages: WhatsAppMessageResponse[]
+}
+
 const route = useRoute()
 const router = useRouter()
 const eventId = String(route.params.id)
@@ -304,8 +312,7 @@ Ti invitiamo come volontario LILT all'evento:
 🕐 {orario}
 📌 {luogo}
 
-Confermi la tua disponibilità? Rispondi qui:
-{link}
+Conferma al responsabile dell'evento.
 
 Grazie! — Staff LILT`
 
@@ -321,7 +328,6 @@ const INVITE_VARIABLES: Variable[] = [
   { token: '{data}', label: 'Data', hint: 'Data dell\'evento' },
   { token: '{orario}', label: 'Orario', hint: 'Orario di inizio e fine' },
   { token: '{luogo}', label: 'Luogo', hint: 'Sede dell\'evento' },
-  { token: '{link}', label: 'Link conferma', hint: 'Link personale di risposta' },
 ]
 
 const STAFF_VARIABLES: Variable[] = [
@@ -407,10 +413,13 @@ const sendInvitations = async () => {
   if (inviteSelectedIds.value.size === 0) return
   isSendingInvitations.value = true
   inviteError.value = ''
+  tableSuccess.value = ''
+  let invitationsCreated = false
   try {
     const r = await client.post<InvitationRead[]>(`/events/${eventId}/invitations`, {
       volunteer_ids: [...inviteSelectedIds.value],
     })
+    invitationsCreated = true
     const existing = new Set(invitations.value.map((i) => i.id))
     r.data.forEach((inv) => {
       if (!existing.has(inv.id)) invitations.value.unshift(inv)
@@ -427,29 +436,35 @@ const sendInvitations = async () => {
       }]
     })
 
-    let sent = 0
-    if (invitationMessages.length > 0) {
-      try {
-        const response = await client.post('/whatsapp/messages', {
-          event_id: eventId,
-          event_name: event.value?.title ?? null,
-          kind: 'invitation',
-          messages: invitationMessages,
-        })
-        sent = response.data.messages.filter((message: { received: boolean }) => message.received).length
-      } catch {
-        sent = 0
-      }
+    if (invitationMessages.length === 0) {
+      inviteError.value = 'Inviti creati, ma nessun numero WhatsApp valido trovato.'
+      return
     }
 
-    void loadMessages()
-    tableSuccess.value = `${r.data.length} invito/i creato/i · ${sent} messaggio/i WhatsApp inviato/i.`
-    closeInvite()
+    const response = await client.post<WhatsAppMessagesResponse>('/whatsapp/messages', {
+      event_id: eventId,
+      event_name: event.value?.title ?? null,
+      kind: 'invitation',
+      messages: invitationMessages,
+    })
+    const sent = response.data.messages.filter((message) => message.received).length
+    await loadMessages()
+
+    if (sent === invitationMessages.length) {
+      tableSuccess.value = `${r.data.length} invito/i creato/i · ${sent} messaggio/i WhatsApp inviato/i.`
+      closeInvite()
+    } else {
+      inviteError.value = `Inviti creati, ma WhatsApp ha inviato ${sent}/${invitationMessages.length} messaggio/i.`
+    }
   } catch (error) {
     if (axios.isAxiosError(error)) {
-      inviteError.value = error.response?.data?.detail ?? 'Errore nell\'invio degli inviti'
+      inviteError.value = invitationsCreated
+        ? error.response?.data?.detail ?? 'Inviti creati, ma errore durante l\'invio WhatsApp'
+        : error.response?.data?.detail ?? 'Errore nell\'invio degli inviti'
     } else {
-      inviteError.value = 'Errore nell\'invio degli inviti'
+      inviteError.value = invitationsCreated
+        ? 'Inviti creati, ma errore durante l\'invio WhatsApp'
+        : 'Errore nell\'invio degli inviti'
     }
   } finally {
     isSendingInvitations.value = false
@@ -518,13 +533,13 @@ const sendStaffMessage = async () => {
   }))
   let sent = 0
   try {
-    const response = await client.post('/whatsapp/messages', {
+    const response = await client.post<WhatsAppMessagesResponse>('/whatsapp/messages', {
       event_id: eventId,
       event_name: event.value?.title ?? null,
       kind: 'staff',
       messages: staffMessages,
     })
-    sent = response.data.messages.filter((message: { received: boolean }) => message.received).length
+    sent = response.data.messages.filter((message) => message.received).length
   } catch {
     sent = 0
   }
