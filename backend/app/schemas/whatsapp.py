@@ -19,7 +19,7 @@ class MetaWhatsAppMessagePayload(BaseModel):
     text: MetaWhatsAppTextPayload
 
 
-class MetaWhatsAppDryRunRequest(BaseModel):
+class MetaWhatsAppApiRequest(BaseModel):
     method: str
     url: str
     payload: MetaWhatsAppMessagePayload
@@ -34,5 +34,5 @@ class MetaWhatsAppApiResponse(BaseModel):
 class WhatsAppMessageRead(BaseModel):
     received: bool
     message: str
-    meta_request: MetaWhatsAppDryRunRequest
+    meta_request: MetaWhatsAppApiRequest
     meta_response: MetaWhatsAppApiResponse
