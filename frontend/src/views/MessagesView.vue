@@ -30,8 +30,16 @@ type Volunteer = {
   phone_e164: string
 }
 
+type EventSummary = {
+  id: string
+  title: string
+  location: string
+  starts_at: string
+}
+
 const form = reactive({
   recipient_type: 'volunteer',
+  selected_recipient_id: '',
   phone: '',
   recipient_name: '',
   message: 'Ciao! Questo e un messaggio WhatsApp di prova inviato dalla dashboard staff LILT.',
@@ -42,6 +50,7 @@ const errorMessage = ref('')
 const successMessage = ref('')
 const messages = ref<TestMessageRecord[]>([])
 const volunteers = ref<Volunteer[]>([])
+const events = ref<EventSummary[]>([])
 
 const selectVolunteer = (volunteerId: string) => {
   const volunteer = volunteers.value.find((item) => item.id === volunteerId)
@@ -52,6 +61,39 @@ const selectVolunteer = (volunteerId: string) => {
 
   form.phone = volunteer.phone_e164
   form.recipient_name = volunteer.full_name
+  form.selected_recipient_id = volunteer.id
+}
+
+const selectEvent = (eventId: string) => {
+  const selectedEvent = events.value.find((item) => item.id === eventId)
+
+  if (!selectedEvent) {
+    return
+  }
+
+  form.phone = ''
+  form.recipient_name = selectedEvent.title
+  form.selected_recipient_id = selectedEvent.id
+}
+
+const selectFirstRecipient = () => {
+  if (form.recipient_type === 'event') {
+    if (events.value.length > 0) {
+      selectEvent(events.value[0].id)
+    }
+    return
+  }
+
+  if (volunteers.value.length > 0) {
+    selectVolunteer(volunteers.value[0].id)
+  }
+}
+
+const handleRecipientTypeChange = () => {
+  form.selected_recipient_id = ''
+  form.phone = ''
+  form.recipient_name = ''
+  selectFirstRecipient()
 }
 
 const loadVolunteers = async () => {
@@ -59,14 +101,31 @@ const loadVolunteers = async () => {
     const response = await client.get<Volunteer[]>('/volunteers')
     volunteers.value = response.data
 
-    if (volunteers.value.length > 0 && !form.phone) {
-      selectVolunteer(volunteers.value[0].id)
+    if (form.recipient_type === 'volunteer' && volunteers.value.length > 0 && !form.phone) {
+      selectFirstRecipient()
     }
   } catch (error) {
     if (axios.isAxiosError(error)) {
       errorMessage.value = error.response?.data?.detail ?? 'Impossibile caricare i volontari'
     } else {
       errorMessage.value = 'Impossibile caricare i volontari'
+    }
+  }
+}
+
+const loadEvents = async () => {
+  try {
+    const response = await client.get<EventSummary[]>('/events')
+    events.value = response.data
+
+    if (form.recipient_type === 'event' && events.value.length > 0 && !form.selected_recipient_id) {
+      selectFirstRecipient()
+    }
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      errorMessage.value = error.response?.data?.detail ?? 'Impossibile caricare gli eventi'
+    } else {
+      errorMessage.value = 'Impossibile caricare gli eventi'
     }
   }
 }
@@ -104,6 +163,7 @@ const submit = async () => {
 
 onMounted(() => {
   void loadVolunteers()
+  void loadEvents()
 })
 </script>
 
@@ -121,18 +181,31 @@ onMounted(() => {
 
         <form class="auth-form" @submit.prevent="submit">
           <label class="field">
-            <span>Destinatario</span>
-            <select v-model="form.recipient_type">
+            <span>Tipo destinatario</span>
+            <select v-model="form.recipient_type" @change="handleRecipientTypeChange">
               <option value="volunteer">Volontario</option>
               <option value="event">Evento</option>
             </select>
           </label>
 
           <label class="field">
-            <span>Volontario</span>
-            <select @change="selectVolunteer(($event.target as HTMLSelectElement).value)">
+            <span>Destinatario</span>
+            <select
+              v-if="form.recipient_type === 'volunteer'"
+              v-model="form.selected_recipient_id"
+              @change="selectVolunteer(($event.target as HTMLSelectElement).value)"
+            >
               <option v-for="volunteer in volunteers" :key="volunteer.id" :value="volunteer.id">
                 {{ volunteer.full_name }} - {{ volunteer.phone_e164 }}
+              </option>
+            </select>
+            <select
+              v-else
+              v-model="form.selected_recipient_id"
+              @change="selectEvent(($event.target as HTMLSelectElement).value)"
+            >
+              <option v-for="event in events" :key="event.id" :value="event.id">
+                {{ event.title }} - {{ event.location }}
               </option>
             </select>
           </label>
