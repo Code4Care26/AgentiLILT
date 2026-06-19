@@ -6,6 +6,7 @@ import client from '../api/client'
 import StaffShell from '../components/StaffShell.vue'
 
 type ReportTab = 'global' | 'volunteer'
+type SharePlatform = 'facebook' | 'instagram' | 'whatsapp' | 'telegram'
 
 type EventSummary = {
   id: string
@@ -54,8 +55,11 @@ const selectedVolunteerDetail = ref<VolunteerDetailResponse | null>(null)
 const volunteerSearch = ref('')
 const isLoading = ref(false)
 const isVolunteerDetailLoading = ref(false)
+const isShareModalOpen = ref(false)
 const errorMessage = ref('')
 const volunteerDetailError = ref('')
+const shareFeedback = ref('')
+const shareDraft = ref('')
 
 const reportTabs: Array<{ id: ReportTab; label: string }> = [
   { id: 'global', label: 'Globale' },
@@ -77,6 +81,12 @@ const averageHours = computed(() => {
   }
   return totalHours.value / activeVolunteers.value.length
 })
+
+const shareText = computed(() => (
+  `Il programma volontari LILT ha gia raccolto ${formatHours(totalHours.value)} ore di volontariato, `
+  + `${activeVolunteers.value.length} volontari attivi, ${totalAssignments.value} partecipazioni `
+  + `e ${completedEventsCount.value} eventi completati. Ogni ora donata aiuta a portare prevenzione e cura piu vicino alle persone.`
+))
 
 const topVolunteers = computed(() =>
   [...volunteers.value]
@@ -142,6 +152,81 @@ const readErrorMessage = (error: unknown, fallback: string): string => {
     return error.response?.data?.detail ?? fallback
   }
   return fallback
+}
+
+const sanitizeShareText = (value: string): string => {
+  return value
+    .replace(/<[^>]*>/g, '')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, 1200)
+}
+
+const resetShareDraft = () => {
+  shareDraft.value = shareText.value
+  shareFeedback.value = ''
+}
+
+const sanitizedShareDraft = computed(() => sanitizeShareText(shareDraft.value))
+
+const openShareModal = () => {
+  resetShareDraft()
+  isShareModalOpen.value = true
+}
+
+const closeShareModal = () => {
+  isShareModalOpen.value = false
+}
+
+const copyShareText = async () => {
+  shareFeedback.value = ''
+  const text = sanitizedShareDraft.value
+
+  if (!text) {
+    shareFeedback.value = 'Inserisci un testo da condividere'
+    return
+  }
+
+  try {
+    await navigator.clipboard.writeText(text)
+    shareDraft.value = text
+    shareFeedback.value = 'Testo copiato negli appunti'
+  } catch {
+    shareFeedback.value = 'Copia non disponibile in questo browser'
+  }
+}
+
+const shareReport = async (platform: SharePlatform) => {
+  const text = sanitizedShareDraft.value
+
+  if (!text) {
+    shareFeedback.value = 'Inserisci un testo da condividere'
+    return
+  }
+
+  shareDraft.value = text
+  const encodedText = encodeURIComponent(text)
+  const pageUrl = encodeURIComponent(window.location.href)
+
+  if (platform === 'facebook') {
+    window.open(`https://www.facebook.com/sharer/sharer.php?u=${pageUrl}&quote=${encodedText}`, '_blank', 'noopener,noreferrer')
+    return
+  }
+
+  if (platform === 'whatsapp') {
+    window.open(`https://wa.me/?text=${encodedText}`, '_blank', 'noopener,noreferrer')
+    return
+  }
+
+  if (platform === 'telegram') {
+    window.open(`https://t.me/share/url?url=${pageUrl}&text=${encodedText}`, '_blank', 'noopener,noreferrer')
+    return
+  }
+
+  await copyShareText()
+  window.open('https://www.instagram.com/', '_blank', 'noopener,noreferrer')
 }
 
 const loadVolunteerDetail = async (volunteerId: string) => {
@@ -221,6 +306,16 @@ onMounted(() => {
     </div>
 
     <template v-else-if="activeTab === 'global'">
+      <div class="report-global-toolbar">
+        <div>
+          <h2>Reportistica globale</h2>
+          <p class="muted text-xs">Statistiche pronte per valorizzare il programma di volontariato</p>
+        </div>
+        <button class="primary-button" type="button" @click="openShareModal">
+          Condividi
+        </button>
+      </div>
+
       <div class="stats-grid report-stats-grid">
         <article class="stat-card report-stat-card">
           <div class="muted">Ore totali</div>
@@ -388,6 +483,60 @@ onMounted(() => {
         </section>
       </div>
     </template>
+
+    <div v-if="isShareModalOpen" class="modal-backdrop" role="dialog" aria-modal="true" @click.self="closeShareModal">
+      <section class="modal-sheet report-share-modal">
+        <header class="modal-head">
+          <div>
+            <strong>Condividi report volontariato</strong>
+            <p class="muted">Scegli una piattaforma o copia il testo.</p>
+          </div>
+          <button class="modal-close" type="button" aria-label="Chiudi" @click="closeShareModal">x</button>
+        </header>
+
+        <div class="report-share-body">
+          <div class="report-share-preview">
+            <div class="report-share-editor-head">
+              <span class="composer-label">Testo anteprima</span>
+              <button class="ghost-button ghost-button--xs" type="button" @click="resetShareDraft">
+                Ripristina
+              </button>
+            </div>
+            <textarea
+              v-model="shareDraft"
+              class="report-share-textarea"
+              rows="6"
+              maxlength="1200"
+              aria-label="Testo anteprima di condivisione"
+            />
+            <div class="report-share-meta">
+              <span>{{ sanitizedShareDraft.length }}/1200 caratteri</span>
+              <span v-if="shareDraft !== sanitizedShareDraft">Il testo verra ripulito prima della condivisione</span>
+            </div>
+          </div>
+
+          <div class="report-share-actions" aria-label="Metodi di condivisione">
+            <button class="secondary-button share-action" type="button" @click="shareReport('facebook')">
+              Facebook
+            </button>
+            <button class="secondary-button share-action" type="button" @click="shareReport('instagram')">
+              Instagram
+            </button>
+            <button class="secondary-button share-action" type="button" @click="shareReport('whatsapp')">
+              WhatsApp
+            </button>
+            <button class="secondary-button share-action" type="button" @click="shareReport('telegram')">
+              Telegram
+            </button>
+          </div>
+
+          <div class="modal-actions preview-actions">
+            <p v-if="shareFeedback" class="muted">{{ shareFeedback }}</p>
+            <button class="ghost-button" type="button" @click="copyShareText">Copia testo</button>
+          </div>
+        </div>
+      </section>
+    </div>
   </StaffShell>
 </template>
 
@@ -422,6 +571,18 @@ onMounted(() => {
   background: var(--paper);
   color: var(--ink);
   box-shadow: var(--shadow-sm);
+}
+
+.report-global-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.report-global-toolbar h2 {
+  margin: 0;
 }
 
 .report-stats-grid {
@@ -619,6 +780,66 @@ onMounted(() => {
   white-space: nowrap;
 }
 
+.report-share-modal {
+  width: min(100%, 620px);
+}
+
+.report-share-body {
+  display: grid;
+  gap: 1rem;
+  padding: 1rem 1.25rem 1.25rem;
+}
+
+.report-share-preview {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.report-share-editor-head,
+.report-share-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.report-share-textarea {
+  width: 100%;
+  min-height: 136px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  padding: 0.65rem 0.75rem;
+  background: var(--paper);
+  color: var(--ink-soft);
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.report-share-textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+.report-share-meta {
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.report-share-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.share-action {
+  min-height: 42px;
+}
+
 @media (max-width: 1100px) {
   .report-stats-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -645,6 +866,16 @@ onMounted(() => {
 
   .report-volunteer-list {
     max-height: 300px;
+  }
+
+  .report-global-toolbar,
+  .modal-actions.preview-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .report-share-actions {
+    grid-template-columns: 1fr;
   }
 }
 </style>
