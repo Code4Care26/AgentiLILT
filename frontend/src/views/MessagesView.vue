@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import axios from 'axios'
-import { reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 
 import client from '../api/client'
 import StaffShell from '../components/StaffShell.vue'
@@ -24,9 +24,15 @@ type WhatsAppMessageResponse = {
   }
 }
 
+type Volunteer = {
+  id: string
+  full_name: string
+  phone_e164: string
+}
+
 const form = reactive({
-  phone: '+393331112233',
-  recipient_name: 'Giulia Rinaldi',
+  phone: '',
+  recipient_name: '',
   message: 'Ciao! Questo e un messaggio WhatsApp di prova inviato dalla dashboard staff LILT.',
 })
 
@@ -34,6 +40,35 @@ const isSubmitting = ref(false)
 const errorMessage = ref('')
 const successMessage = ref('')
 const messages = ref<TestMessageRecord[]>([])
+const volunteers = ref<Volunteer[]>([])
+
+const selectVolunteer = (volunteerId: string) => {
+  const volunteer = volunteers.value.find((item) => item.id === volunteerId)
+
+  if (!volunteer) {
+    return
+  }
+
+  form.phone = volunteer.phone_e164
+  form.recipient_name = volunteer.full_name
+}
+
+const loadVolunteers = async () => {
+  try {
+    const response = await client.get<Volunteer[]>('/volunteers')
+    volunteers.value = response.data
+
+    if (volunteers.value.length > 0 && !form.phone) {
+      selectVolunteer(volunteers.value[0].id)
+    }
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      errorMessage.value = error.response?.data?.detail ?? 'Impossibile caricare i volontari'
+    } else {
+      errorMessage.value = 'Impossibile caricare i volontari'
+    }
+  }
+}
 
 const submit = async () => {
   isSubmitting.value = true
@@ -65,6 +100,10 @@ const submit = async () => {
     isSubmitting.value = false
   }
 }
+
+onMounted(() => {
+  void loadVolunteers()
+})
 </script>
 
 <template>
@@ -81,13 +120,22 @@ const submit = async () => {
 
         <form class="auth-form" @submit.prevent="submit">
           <label class="field">
+            <span>Volontario</span>
+            <select @change="selectVolunteer(($event.target as HTMLSelectElement).value)">
+              <option v-for="volunteer in volunteers" :key="volunteer.id" :value="volunteer.id">
+                {{ volunteer.full_name }} - {{ volunteer.phone_e164 }}
+              </option>
+            </select>
+          </label>
+
+          <label class="field">
             <span>Numero di telefono</span>
-            <input v-model="form.phone" type="text" placeholder="+393331112233" required />
+            <input v-model="form.phone" type="text" placeholder="Numero WhatsApp in formato internazionale" required />
           </label>
 
           <label class="field">
             <span>Nome destinatario</span>
-            <input v-model="form.recipient_name" type="text" placeholder="Giulia Rinaldi" />
+            <input v-model="form.recipient_name" type="text" placeholder="Nome destinatario" />
           </label>
 
           <label class="field">
