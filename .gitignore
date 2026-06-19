@@ -8,3 +8,88 @@ backend/.mypy_cache/
 backend/.coverage
 frontend/node_modules/
 frontend/dist/
+
+# ==========================================
+# Python e Cache
+# ==========================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# ==========================================
+# Virtual Environment
+# ==========================================
+.venv/
+venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+
+# ==========================================
+# Variabili d'ambiente e Secrets
+# (CRITICO per proteggere JWT, DB URL e WhatsApp Token)
+# ==========================================
+.env
+.env.local
+.env.production
+.env.*
+
+# Lasciamo tracciato il file d'esempio per il team
+!.env.example
+
+# ==========================================
+# Database (SQLite locale, se mai venisse usato)
+# ==========================================
+*.sqlite3
+*.db
+*.sqlite
+
+# ==========================================
+# Logs
+# ==========================================
+*.log
+logs/
+
+# ==========================================
+# IDE e IDE Settings (VS Code, ecc.)
+# ==========================================
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# ==========================================
+# Pytest e Coverage (se aggiungi test)
+# ==========================================
+.pytest_cache/
+.coverage
+htmlcov/
+coverage.xml
+
+# ==========================================
+# Pacchetti e Build
+# ==========================================
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# ==========================================
+# Docker (evita volumi montati localmente)
+# ==========================================
+.docker/
+docker-data/
+postgres-data/
