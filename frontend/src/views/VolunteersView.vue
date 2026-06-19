@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import axios from 'axios'
-import { onMounted, reactive, ref } from 'vue'
+import * as XLSX from 'xlsx'
+import { computed, onMounted, reactive, ref } from 'vue'
 
 import client from '../api/client'
 import StaffShell from '../components/StaffShell.vue'
@@ -13,10 +14,35 @@ type Volunteer = {
   whatsapp_opt_in: boolean
 }
 
+type VolunteerImportDraft = {
+  rowId: string
+  sourceRow: number
+  full_name: string
+  phone_e164: string
+  email: string
+  whatsapp_opt_in: boolean
+  errors: string[]
+}
+
+type VolunteerImportResult = {
+  created: Volunteer[]
+  updated: Volunteer[]
+  skipped: Array<{
+    index: number
+    full_name: string
+    phone_e164: string
+    reason: string
+  }>
+}
+
+type EditableField = 'full_name' | 'phone_e164' | 'email'
+
 const volunteers = ref<Volunteer[]>([])
 const isLoading = ref(false)
 const errorMessage = ref('')
+const successMessage = ref('')
 const isAddContactFormVisible = ref(false)
+const isContactSubmitting = ref(false)
 
 const contactForm = reactive({
   full_name: '',
@@ -27,6 +53,302 @@ const contactForm = reactive({
 
 const toggleAddContactForm = () => {
   isAddContactFormVisible.value = !isAddContactFormVisible.value
+}
+
+const importMessage = ref('')
+
+const fileInput = ref<HTMLInputElement | null>(null)
+const isImportModalOpen = ref(false)
+const importRows = ref<VolunteerImportDraft[]>([])
+const importFileName = ref('')
+const isImportSubmitting = ref(false)
+
+const phoneHeaders = ['telefono', 'phone', 'cellulare', 'mobile', 'tel']
+const fullNameHeaders = ['nomecognome', 'fullname', 'full_name', 'nominativo']
+const nameHeaders = ['nome', 'name', 'first_name']
+const surnameHeaders = ['cognome', 'surname', 'lastname', 'last_name']
+const emailHeaders = ['email', 'mail', 'e-mail']
+const optInHeaders = ['whatsappoptin', 'optin', 'consensowhatsapp', 'whatsapp']
+
+const normalizeHeader = (value: unknown): string => {
+  return String(value ?? '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[^a-z0-9]+/g, '')
+}
+
+const normalizePhone = (value: unknown): string => {
+  const raw = String(value ?? '').trim()
+  if (!raw) {
+    return ''
+  }
+
+  const withoutExtraChars = raw.replace(/[()\s\-.]/g, '')
+  if (withoutExtraChars.startsWith('00')) {
+    return `+${withoutExtraChars.slice(2).replace(/[^0-9]/g, '')}`
+  }
+  if (withoutExtraChars.startsWith('+')) {
+    return `+${withoutExtraChars.slice(1).replace(/[^0-9]/g, '')}`
+  }
+
+  return withoutExtraChars.replace(/[^0-9]/g, '')
+}
+
+const parseOptIn = (value: unknown): boolean => {
+  const normalized = String(value ?? '').trim().toLowerCase()
+  if (!normalized) {
+    return true
+  }
+
+  return !['0', 'false', 'no', 'n', 'off'].includes(normalized)
+}
+
+const rowErrors = (row: Pick<VolunteerImportDraft, 'full_name' | 'phone_e164'>): string[] => {
+  const errors: string[] = []
+  if (!row.full_name.trim()) {
+    errors.push('Nome e cognome mancanti')
+  }
+  if (!row.phone_e164.trim()) {
+    errors.push('Telefono mancante')
+  }
+  return errors
+}
+
+const buildDraft = (
+  sourceRow: number,
+  fullName: unknown,
+  phone: unknown,
+  email: unknown,
+  whatsappOptIn: unknown,
+): VolunteerImportDraft => {
+  const draft: VolunteerImportDraft = {
+    rowId: `${sourceRow}-${Math.random().toString(16).slice(2)}`,
+    sourceRow,
+    full_name: String(fullName ?? '').trim(),
+    phone_e164: normalizePhone(phone),
+    email: String(email ?? '').trim(),
+    whatsapp_opt_in: parseOptIn(whatsappOptIn),
+    errors: [],
+  }
+  draft.errors = rowErrors(draft)
+  return draft
+}
+
+const findHeaderIndex = (headers: string[], aliases: string[]): number => {
+  return headers.findIndex((header) => aliases.includes(header))
+}
+
+const parseUploadedFile = async (file: File): Promise<VolunteerImportDraft[]> => {
+  const fileBuffer = await file.arrayBuffer()
+  const workbook = XLSX.read(fileBuffer, { type: 'array' })
+  const firstSheetName = workbook.SheetNames[0]
+  if (!firstSheetName) {
+    throw new Error('Il file non contiene fogli leggibili')
+  }
+
+  const worksheet = workbook.Sheets[firstSheetName]
+  const rows = XLSX.utils.sheet_to_json<unknown[]>(worksheet, {
+    header: 1,
+    raw: false,
+    defval: '',
+  })
+
+  if (rows.length === 0) {
+    throw new Error('Il file e vuoto')
+  }
+
+  const firstRow = rows[0].map((cell) => String(cell ?? '').trim())
+  const normalizedFirstRow = firstRow.map((cell) => normalizeHeader(cell))
+  const knownHeaderSet = new Set([
+    ...phoneHeaders,
+    ...fullNameHeaders,
+    ...nameHeaders,
+    ...surnameHeaders,
+    ...emailHeaders,
+    ...optInHeaders,
+  ])
+  const hasHeader = normalizedFirstRow.some((header) => knownHeaderSet.has(header))
+
+  const drafts: VolunteerImportDraft[] = []
+  if (hasHeader) {
+    const phoneIndex = findHeaderIndex(normalizedFirstRow, phoneHeaders)
+    const fullNameIndex = findHeaderIndex(normalizedFirstRow, fullNameHeaders)
+    const nameIndex = findHeaderIndex(normalizedFirstRow, nameHeaders)
+    const surnameIndex = findHeaderIndex(normalizedFirstRow, surnameHeaders)
+    const emailIndex = findHeaderIndex(normalizedFirstRow, emailHeaders)
+    const optInIndex = findHeaderIndex(normalizedFirstRow, optInHeaders)
+
+    for (let i = 1; i < rows.length; i += 1) {
+      const row = rows[i].map((cell) => String(cell ?? '').trim())
+      const fullNameFromSingleCell = fullNameIndex >= 0 ? row[fullNameIndex] : ''
+      const name = nameIndex >= 0 ? row[nameIndex] : ''
+      const surname = surnameIndex >= 0 ? row[surnameIndex] : ''
+      const fullName = fullNameFromSingleCell || `${name} ${surname}`.trim()
+      const phone = phoneIndex >= 0 ? row[phoneIndex] : ''
+      const email = emailIndex >= 0 ? row[emailIndex] : ''
+      const optIn = optInIndex >= 0 ? row[optInIndex] : ''
+
+      if (!fullName && !phone && !email) {
+        continue
+      }
+
+      drafts.push(buildDraft(i + 1, fullName, phone, email, optIn))
+    }
+  } else {
+    for (let i = 0; i < rows.length; i += 1) {
+      const row = rows[i].map((cell) => String(cell ?? '').trim())
+      const firstName = row[0] ?? ''
+      const secondCell = row[1] ?? ''
+      const thirdCell = row[2] ?? ''
+      const fourthCell = row[3] ?? ''
+
+      if (!firstName && !secondCell && !thirdCell && !fourthCell) {
+        continue
+      }
+
+      const fullName = thirdCell ? `${firstName} ${secondCell}`.trim() : firstName
+      const phone = thirdCell || secondCell
+      const email = thirdCell ? fourthCell : row[2] ?? ''
+      drafts.push(buildDraft(i + 1, fullName, phone, email, ''))
+    }
+  }
+
+  if (drafts.length === 0) {
+    throw new Error('Nessun record utile trovato nel file')
+  }
+
+  return drafts
+}
+
+const invalidRowsCount = computed(() => importRows.value.filter((row) => row.errors.length > 0).length)
+const canSubmitImport = computed(() => importRows.value.length > 0 && invalidRowsCount.value === 0)
+
+const triggerFilePicker = () => {
+  importMessage.value = ''
+  errorMessage.value = ''
+  fileInput.value?.click()
+}
+
+const onFileSelected = async (event: Event) => {
+  const target = event.target as HTMLInputElement
+  const file = target.files?.[0]
+
+  if (!file) {
+    return
+  }
+
+  try {
+    importRows.value = await parseUploadedFile(file)
+    importFileName.value = file.name
+    isImportModalOpen.value = true
+  } catch (error) {
+    if (error instanceof Error) {
+      errorMessage.value = error.message
+    } else {
+      errorMessage.value = 'Impossibile leggere il file selezionato'
+    }
+  } finally {
+    target.value = ''
+  }
+}
+
+const closeImportModal = () => {
+  isImportModalOpen.value = false
+  importRows.value = []
+  importFileName.value = ''
+}
+
+const updateDraftField = (index: number, field: EditableField, value: string) => {
+  const row = importRows.value[index]
+  if (!row) {
+    return
+  }
+
+  row[field] = field === 'phone_e164' ? normalizePhone(value) : value
+  row.errors = rowErrors(row)
+}
+
+const updateDraftOptIn = (index: number, value: boolean) => {
+  const row = importRows.value[index]
+  if (!row) {
+    return
+  }
+  row.whatsapp_opt_in = value
+}
+
+const removeDraft = (index: number) => {
+  importRows.value.splice(index, 1)
+}
+
+const importVolunteers = async () => {
+  if (!canSubmitImport.value) {
+    return
+  }
+
+  isImportSubmitting.value = true
+  errorMessage.value = ''
+
+  try {
+    const response = await client.post<VolunteerImportResult>('/volunteers/import', {
+      volunteers: importRows.value.map((row) => ({
+        full_name: row.full_name.trim(),
+        phone_e164: row.phone_e164.trim(),
+        email: row.email.trim() || null,
+        whatsapp_opt_in: row.whatsapp_opt_in,
+      })),
+    })
+
+    const createdCount = response.data.created.length
+    const updatedCount = response.data.updated.length
+    const skippedCount = response.data.skipped.length
+    importMessage.value = `Import completato: ${createdCount} inseriti, ${updatedCount} aggiornati, ${skippedCount} saltati.`
+
+    closeImportModal()
+    await loadVolunteers()
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      errorMessage.value = error.response?.data?.detail ?? 'Errore durante l\'import dei volontari'
+    } else {
+      errorMessage.value = 'Errore durante l\'import dei volontari'
+    }
+  } finally {
+    isImportSubmitting.value = false
+  }
+}
+
+const resetContactForm = () => {
+  contactForm.full_name = ''
+  contactForm.phone = ''
+  contactForm.email = ''
+  contactForm.whatsapp_opt_in = true
+}
+
+const createContact = async () => {
+  isContactSubmitting.value = true
+  errorMessage.value = ''
+  successMessage.value = ''
+
+  try {
+    await client.post<Volunteer>('/volunteers', {
+      name: contactForm.full_name.trim(),
+      phone: normalizePhone(contactForm.phone),
+      email: contactForm.email.trim(),
+      whatsapp_opt_in: contactForm.whatsapp_opt_in,
+    })
+
+    successMessage.value = 'Contatto aggiunto con successo.'
+    resetContactForm()
+    isAddContactFormVisible.value = false
+    await loadVolunteers()
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      errorMessage.value = error.response?.data?.detail ?? 'Errore durante la creazione del contatto'
+    } else {
+      errorMessage.value = 'Errore durante la creazione del contatto'
+    }
+  } finally {
+    isContactSubmitting.value = false
+  }
 }
 
 const loadVolunteers = async () => {
@@ -63,20 +385,33 @@ onMounted(() => {
             <button class="secondary-button" type="button" @click="toggleAddContactForm">
               aggiungi contatto
             </button>
+            <button type="button" class="import-button" @click="triggerFilePicker">
+              Importa file
+            </button>
           </div>
         </div>
 
-        <p v-if="errorMessage" class="error-text">{{ errorMessage }}</p>
+        <input
+          ref="fileInput"
+          class="hidden-file-input"
+          type="file"
+          accept=".csv,.tsv,.xls,.xlsx"
+          @change="onFileSelected"
+        >
 
-        <form v-if="isAddContactFormVisible" class="auth-form">
+        <p v-if="errorMessage" class="error-text">{{ errorMessage }}</p>
+        <p v-if="successMessage" class="success-text">{{ successMessage }}</p>
+        <p v-if="importMessage" class="success-text">{{ importMessage }}</p>
+
+        <form v-if="isAddContactFormVisible" class="auth-form" @submit.prevent="createContact">
           <label class="field">
             <span>Full name</span>
-            <input v-model="contactForm.full_name" type="text" placeholder="Nome e cognome" />
+            <input v-model="contactForm.full_name" type="text" placeholder="Nome e cognome" required />
           </label>
 
           <label class="field">
             <span>Phone</span>
-            <input v-model="contactForm.phone" type="text" placeholder="Numero WhatsApp" />
+            <input v-model="contactForm.phone" type="text" placeholder="Numero WhatsApp" required />
           </label>
 
           <label class="field">
@@ -91,6 +426,13 @@ onMounted(() => {
               <span class="switch-thumb"></span>
             </span>
           </label>
+
+          <div class="modal-actions preview-actions">
+            <button type="button" class="ghost-button" @click="toggleAddContactForm">Annulla</button>
+            <button class="import-button" type="submit" :disabled="isContactSubmitting">
+              {{ isContactSubmitting ? 'Salvataggio...' : 'Salva contatto' }}
+            </button>
+          </div>
         </form>
 
         <ul class="list">
@@ -106,8 +448,210 @@ onMounted(() => {
 
       <section class="list-card">
         <strong>Prossimo step</strong>
-        <p class="muted">Aggiungere import CSV, ricerca e modal di creazione.</p>
+        <!-- <p class="muted">Import supporta CSV/XLS/XLSX con preview, modifica e rimozione prima della conferma.</p> -->
       </section>
+    </div>
+
+    <div v-if="isImportModalOpen" class="modal-backdrop" role="dialog" aria-modal="true">
+      <div class="modal-sheet preview-modal">
+        <div class="modal-head">
+          <div>
+            <strong>Anteprima import volontari</strong>
+            <p class="muted">File: {{ importFileName }}</p>
+          </div>
+          <button type="button" class="modal-close" @click="closeImportModal" aria-label="Chiudi">×</button>
+        </div>
+
+        <div class="preview-body">
+          <p class="muted">
+            Righe rilevate: {{ importRows.length }}
+            <span v-if="invalidRowsCount > 0">• Da correggere: {{ invalidRowsCount }}</span>
+          </p>
+
+          <div class="preview-table-wrap">
+            <table class="preview-table">
+              <thead>
+                <tr>
+                  <th>Riga</th>
+                  <th>Nome e cognome</th>
+                  <th>Telefono</th>
+                  <th>Email</th>
+                  <th>Opt-in WhatsApp</th>
+                  <th>Azioni</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(row, index) in importRows" :key="row.rowId" :class="{ 'row-invalid': row.errors.length > 0 }">
+                  <td>#{{ row.sourceRow }}</td>
+                  <td>
+                    <input
+                      class="cell-input"
+                      :value="row.full_name"
+                      @input="updateDraftField(index, 'full_name', ($event.target as HTMLInputElement).value)"
+                    >
+                    <p v-if="row.errors.length > 0" class="row-error">{{ row.errors.join(' · ') }}</p>
+                  </td>
+                  <td>
+                    <input
+                      class="cell-input"
+                      :value="row.phone_e164"
+                      @input="updateDraftField(index, 'phone_e164', ($event.target as HTMLInputElement).value)"
+                    >
+                  </td>
+                  <td>
+                    <input
+                      class="cell-input"
+                      :value="row.email"
+                      @input="updateDraftField(index, 'email', ($event.target as HTMLInputElement).value)"
+                    >
+                  </td>
+                  <td>
+                    <label class="check-inline">
+                      <input
+                        type="checkbox"
+                        :checked="row.whatsapp_opt_in"
+                        @change="updateDraftOptIn(index, ($event.target as HTMLInputElement).checked)"
+                      >
+                      <span>{{ row.whatsapp_opt_in ? 'Si' : 'No' }}</span>
+                    </label>
+                  </td>
+                  <td>
+                    <button type="button" class="link-danger" @click="removeDraft(index)">Rimuovi</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="modal-actions preview-actions">
+            <button type="button" class="ghost-button" @click="closeImportModal">Annulla</button>
+            <button
+              type="button"
+              class="import-button"
+              :disabled="!canSubmitImport || isImportSubmitting"
+              @click="importVolunteers"
+            >
+              {{ isImportSubmitting ? 'Import in corso...' : 'Conferma e salva' }}
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   </StaffShell>
 </template>
+
+<style scoped>
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.import-button,
+.ghost-button {
+  border-radius: 8px;
+  padding: 0.42rem 0.72rem;
+  border: 1px solid var(--line-strong);
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.import-button {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.import-button:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.hidden-file-input {
+  display: none;
+}
+
+.success-text {
+  color: var(--success);
+  font-size: 0.85rem;
+  margin-top: 0.5rem;
+}
+
+.preview-modal {
+  width: min(100%, 1120px);
+}
+
+.preview-body {
+  padding: 1rem 1.25rem 1.25rem;
+  display: grid;
+  gap: 0.85rem;
+}
+
+.preview-table-wrap {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: auto;
+  max-height: 60vh;
+}
+
+.preview-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 880px;
+}
+
+.preview-table th,
+.preview-table td {
+  border-bottom: 1px solid var(--line);
+  padding: 0.55rem;
+  text-align: left;
+  vertical-align: top;
+  font-size: 0.84rem;
+}
+
+.preview-table th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-strong);
+  z-index: 1;
+}
+
+.row-invalid {
+  background: rgba(226, 51, 59, 0.05);
+}
+
+.cell-input {
+  width: 100%;
+  min-width: 150px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  padding: 0.35rem 0.45rem;
+}
+
+.check-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.row-error {
+  margin-top: 0.22rem;
+  color: var(--accent);
+  font-size: 0.76rem;
+}
+
+.link-danger {
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+  padding: 0;
+}
+
+.preview-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+}
+</style>
