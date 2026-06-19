@@ -5,6 +5,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import client from '../api/client'
+import { fetchLocationPhoto, isUnsplashEnabled, type LocationPhoto } from '../api/unsplash'
 import StaffShell from '../components/StaffShell.vue'
 
 type EventRead = {
@@ -83,6 +84,7 @@ const isStaffing = ref(false)
 const eventError = ref('')
 const tableError = ref('')
 const tableSuccess = ref('')
+const locationPhoto = ref<LocationPhoto | null>(null)
 
 const statusLabelMap: Record<string, string> = {
   draft: 'Bozza',
@@ -127,6 +129,8 @@ const eventType = computed(() => {
   const [type] = event.value?.description?.split('\n', 1) ?? []
   return type && typeLabelMap[type] ? type : 'altro'
 })
+
+const showHero = computed(() => Boolean(event.value && isUnsplashEnabled()))
 
 const eventNotes = computed(() => {
   const [, ...notes] = event.value?.description?.split('\n') ?? []
@@ -545,6 +549,7 @@ const loadEvent = async () => {
   try {
     const r = await client.get<EventRead>(`/events/${eventId}`)
     event.value = r.data
+    void loadLocationPhoto(r.data.location)
   } catch (error) {
     if (axios.isAxiosError(error)) {
       eventError.value = error.response?.data?.detail ?? 'Evento non trovato'
@@ -554,6 +559,11 @@ const loadEvent = async () => {
   } finally {
     isLoadingEvent.value = false
   }
+}
+
+const loadLocationPhoto = async (location: string) => {
+  if (!isUnsplashEnabled()) return
+  locationPhoto.value = await fetchLocationPhoto(location)
 }
 
 const loadInvitations = async () => {
@@ -620,8 +630,46 @@ onMounted(async () => {
 </script>
 
 <template>
-  <StaffShell :title="event?.title ?? 'Dettaglio evento'" subtitle="Gestisci dettagli, inviti e staff dei volontari.">
-    <div class="page-toolbar">
+  <StaffShell
+    :title="event?.title ?? 'Dettaglio evento'"
+    subtitle="Gestisci dettagli, inviti e staff dei volontari."
+    :hide-intro="showHero"
+  >
+    <!-- Hero banner with title overlay -->
+    <div
+      v-if="showHero"
+      class="event-banner event-banner--hero"
+      :class="{ 'event-banner--photo': locationPhoto }"
+      :style="locationPhoto ? { backgroundImage: `url(${locationPhoto.url})` } : undefined"
+    >
+      <div class="event-banner-top">
+        <button class="banner-button" type="button" @click="router.push('/events')">
+          ← Torna agli eventi
+        </button>
+        <span v-if="event" class="pill pill--onhero">{{ statusLabelMap[event.status] ?? event.status }}</span>
+      </div>
+      <div class="event-banner-overlay">
+        <div class="event-banner-text">
+          <span class="event-banner-loc">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 6-9 12-9 12s-9-6-9-12a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></svg>
+            {{ event?.location }}
+          </span>
+          <strong class="event-banner-title">{{ event?.title }}</strong>
+        </div>
+      </div>
+      <a
+        v-if="locationPhoto"
+        class="event-banner-credit"
+        :href="locationPhoto.authorUrl"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Foto: {{ locationPhoto.authorName }} / Unsplash
+      </a>
+    </div>
+
+    <!-- Fallback toolbar when no hero -->
+    <div v-else class="page-toolbar">
       <button class="secondary-button" type="button" @click="router.push('/events')">
         ← Torna agli eventi
       </button>

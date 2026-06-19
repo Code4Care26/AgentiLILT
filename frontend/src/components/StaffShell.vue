@@ -4,7 +4,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import { useAuthStore } from '../stores/auth'
 
-defineProps<{ title: string; subtitle: string }>()
+defineProps<{ title: string; subtitle: string; hideIntro?: boolean }>()
 
 const route = useRoute()
 const router = useRouter()
@@ -106,7 +106,7 @@ const logout = () => {
       </header>
 
       <section class="content-body">
-        <div class="page-intro">
+        <div v-if="!hideIntro" class="page-intro">
           <h1>{{ title }}</h1>
           <p class="muted">{{ subtitle }}</p>
         </div>

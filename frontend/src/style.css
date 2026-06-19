@@ -660,6 +660,144 @@ p {
 }
 
 /* ── Event detail layout ───────────────────────────────────────── */
+.event-banner {
+    position: relative;
+    margin: 0.5rem 1.75rem 1.25rem 0;
+    height: 200px;
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    background: linear-gradient(135deg, #2a2d3a 0%, #4a3340 55%, var(--accent-strong) 100%);
+    background-size: cover;
+    background-position: center;
+    box-shadow: var(--shadow);
+}
+
+.event-banner--photo {
+    background-color: #2a2d3a;
+}
+
+.event-banner-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: flex-end;
+    padding: 1.25rem 1.5rem;
+    background: linear-gradient(180deg, rgba(15, 16, 22, 0) 35%, rgba(15, 16, 22, 0.72) 100%);
+}
+
+.event-banner-text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    color: #fff;
+}
+
+.event-banner-loc {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.82rem;
+    font-weight: 500;
+    opacity: 0.92;
+}
+
+.event-banner-loc svg {
+    width: 14px;
+    height: 14px;
+}
+
+.event-banner-title {
+    font-size: 1.5rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+    color: #fff;
+    text-shadow: 0 1px 12px rgba(0, 0, 0, 0.35);
+}
+
+.event-banner-credit {
+    position: absolute;
+    top: 0.6rem;
+    right: 0.75rem;
+    padding: 0.15rem 0.5rem;
+    border-radius: 999px;
+    background: rgba(15, 16, 22, 0.5);
+    color: rgba(255, 255, 255, 0.85);
+    font-size: 0.68rem;
+    backdrop-filter: blur(4px);
+    transition: background-color 0.12s var(--ease);
+}
+
+.event-banner-credit:hover {
+    background: rgba(15, 16, 22, 0.7);
+    color: #fff;
+}
+
+/* ── Hero variant: full-bleed banner with title + toolbar overlay ── */
+.event-banner--hero {
+    margin: -1.5rem -1.75rem 1.5rem;
+    height: 240px;
+    border-radius: 0;
+}
+
+.event-banner--hero::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: linear-gradient(180deg, rgba(15, 16, 22, 0.6) 0%, rgba(15, 16, 22, 0) 38%);
+    pointer-events: none;
+}
+
+.event-banner--hero .event-banner-overlay {
+    padding: 1.5rem 1.75rem;
+}
+
+.event-banner-top {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1rem 1.75rem;
+}
+
+.banner-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.4rem 0.75rem;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: var(--radius);
+    background: rgba(15, 16, 22, 0.35);
+    color: #fff;
+    font-size: 0.82rem;
+    font-weight: 500;
+    cursor: pointer;
+    backdrop-filter: blur(6px);
+    transition: background-color 0.12s var(--ease);
+}
+
+.banner-button:hover {
+    background: rgba(15, 16, 22, 0.55);
+}
+
+.pill--onhero {
+    background: rgba(255, 255, 255, 0.18);
+    color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    backdrop-filter: blur(6px);
+}
+
+.event-banner--hero .event-banner-credit {
+    top: auto;
+    bottom: 0.6rem;
+    right: 0.75rem;
+}
+
 .detail-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 300px;
@@ -683,6 +821,7 @@ p {
     gap: 0.6rem;
     border-left: 1px solid var(--line);
     padding: 0.6rem 1rem 1.5rem;
+    margin-right: 1.75rem;
 }
 
 /* Inner panels are flat — the app container is the only bordered surface */
