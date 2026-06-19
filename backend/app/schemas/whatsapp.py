@@ -1,3 +1,5 @@
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 
@@ -23,7 +25,14 @@ class MetaWhatsAppDryRunRequest(BaseModel):
     payload: MetaWhatsAppMessagePayload
 
 
+class MetaWhatsAppApiResponse(BaseModel):
+    status_code: int
+    ok: bool
+    body: dict[str, Any] | str | None
+
+
 class WhatsAppMessageRead(BaseModel):
     received: bool
     message: str
     meta_request: MetaWhatsAppDryRunRequest
+    meta_response: MetaWhatsAppApiResponse

@@ -13,5 +13,10 @@ def receive_whatsapp_message(
     payload: WhatsAppMessageCreate,
     _: StaffUser = Depends(get_current_staff),
 ) -> WhatsAppMessageRead:
-    meta_request = whatsapp_service.build_text_message_request(payload.to, payload.message)
-    return WhatsAppMessageRead(received=True, message=payload.message, meta_request=meta_request)
+    meta_request, meta_response = whatsapp_service.send_text_message(payload.to, payload.message)
+    return WhatsAppMessageRead(
+        received=meta_response.ok,
+        message=payload.message,
+        meta_request=meta_request,
+        meta_response=meta_response,
+    )
