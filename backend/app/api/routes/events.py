@@ -12,7 +12,10 @@ from app.models.invitation import Invitation, InvitationResponse
 from app.models.message_log import MessageLog
 from app.models.staff_user import StaffUser
 from app.schemas.event import EventCreate, EventRead
-from app.schemas.event_final_volunteer import EventFinalVolunteerRead, EventFinalVolunteerUpdate
+from app.schemas.event_final_volunteer import (
+    EventFinalVolunteerRead,
+    EventFinalVolunteerUpdate,
+)
 from app.schemas.message_log import MessageLogRead
 
 router = APIRouter()
@@ -22,13 +25,17 @@ def _parse_event_id(event_id: str) -> uuid.UUID:
     try:
         return uuid.UUID(event_id)
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid event id") from exc
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid event id"
+        ) from exc
 
 
 def _get_event_or_404(db: Session, event_id: uuid.UUID) -> Event:
     event = db.get(Event, event_id)
     if not event:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Event not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Event not found"
+        )
     return event
 
 
@@ -89,13 +96,17 @@ def list_event_messages(
     event = _get_event_or_404(db, parsed_event_id)
     messages = db.scalars(
         select(MessageLog)
-        .where(MessageLog.event_id == event.id)
+        .where(
+            MessageLog.recipient_id == event.id, MessageLog.recipient_type == "event"
+        )
         .order_by(MessageLog.created_at.desc())
     ).all()
     return [MessageLogRead.model_validate(m) for m in messages]
 
 
-@router.get("/{event_id}/final-volunteers", response_model=list[EventFinalVolunteerRead])
+@router.get(
+    "/{event_id}/final-volunteers", response_model=list[EventFinalVolunteerRead]
+)
 def list_event_final_volunteers(
     event_id: str,
     db: Session = Depends(get_db),
@@ -123,7 +134,9 @@ def list_event_final_volunteers(
     ]
 
 
-@router.put("/{event_id}/final-volunteers", response_model=list[EventFinalVolunteerRead])
+@router.put(
+    "/{event_id}/final-volunteers", response_model=list[EventFinalVolunteerRead]
+)
 def update_event_final_volunteers(
     event_id: str,
     payload: EventFinalVolunteerUpdate,

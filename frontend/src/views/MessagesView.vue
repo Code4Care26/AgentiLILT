@@ -7,7 +7,7 @@ import StaffShell from '../components/StaffShell.vue'
 
 type TestMessageRecord = {
   id: string
-  phone: string
+  phones: string[]
   message: string
   recipient_name: string
   status: string
@@ -29,8 +29,15 @@ type WhatsAppMessagesResponse = {
 }
 
 type WhatsAppRecipient = {
+  id: string | null
   name: string
   phone: string
+}
+
+type RecentMessageRecord = {
+  phones: string[]
+  recipient_name: string
+  status: string
 }
 
 type Volunteer = {
@@ -74,6 +81,8 @@ const selectedEventVolunteers = computed(() =>
     .map((invitation) => volunteers.value.find((volunteer) => volunteer.id === invitation.volunteer_id))
     .filter((volunteer): volunteer is Volunteer => Boolean(volunteer)),
 )
+
+const formatPhoneList = (phones: string[]) => phones.join(', ')
 
 const selectVolunteer = (volunteerId: string) => {
   const volunteer = volunteers.value.find((item) => item.id === volunteerId)
@@ -182,10 +191,12 @@ const submit = async () => {
   try {
     const recipients: WhatsAppRecipient[] = form.recipient_type === 'event'
       ? selectedEventVolunteers.value.map((volunteer) => ({
+        id: volunteer.id,
         name: volunteer.full_name,
         phone: volunteer.phone_e164,
       }))
       : [{
+        id: form.selected_recipient_id,
         name: form.recipient_name || 'Destinatario test',
         phone: form.phone,
       }]
@@ -199,22 +210,38 @@ const submit = async () => {
 
     const response = await client.post<WhatsAppMessagesResponse>(
       '/whatsapp/messages',
-      recipients.map((recipient) => ({
-        to: recipient.phone,
-        message: form.message,
-      })),
+      {
+        event_id: form.recipient_type === 'event' ? form.selected_recipient_id : null,
+        event_name: form.recipient_type === 'event' ? form.recipient_name : null,
+        kind: 'custom',
+        messages: recipients.map((recipient) => ({
+          to: recipient.phone,
+          message: form.message,
+          volunteer_id: recipient.id,
+          recipient_name: recipient.name,
+        })),
+      },
     )
-    messages.value = [
-      ...response.data.messages.map((message, index) => ({
-        id: `msg-${Date.now()}-${index}`,
-        phone: message.meta_request.payload.to,
-        recipient_name: recipients[index]?.name ?? 'Destinatario test',
-        message: message.message,
-        status: message.received ? 'received' : 'failed',
-        sent_at: new Date().toISOString(),
-      })),
-      ...messages.value,
-    ]
+    const recentMessage: RecentMessageRecord = form.recipient_type === 'event'
+      ? {
+        phones: recipients.map((recipient) => recipient.phone),
+        recipient_name: form.recipient_name || 'Evento test',
+        status: response.data.messages.every((message) => message.received) ? 'received' : 'failed',
+      }
+      : {
+        phones: [response.data.messages[0]?.meta_request.payload.to ?? recipients[0].phone],
+        recipient_name: recipients[0].name,
+        status: response.data.messages[0]?.received ? 'received' : 'failed',
+      }
+
+    messages.value = [{
+      id: `msg-${Date.now()}`,
+      phones: recentMessage.phones,
+      recipient_name: recentMessage.recipient_name,
+      message: form.message,
+      status: recentMessage.status,
+      sent_at: new Date().toISOString(),
+    }, ...messages.value]
     successMessage.value = recipients.length === 1 ? 'Messaggio inviato con successo' : 'Messaggi inviati con successo'
     form.message = 'Ciao! Questo e un messaggio WhatsApp di prova inviato dalla dashboard staff LILT.'
   } catch (error) {
@@ -314,7 +341,7 @@ onMounted(() => {
           <li v-for="message in messages" :key="message.id">
             <div>
               <strong>{{ message.recipient_name }}</strong>
-              <p class="muted">{{ message.phone }}</p>
+              <p class="muted">{{ formatPhoneList(message.phones) }}</p>
               <p>{{ message.message }}</p>
             </div>
             <div>

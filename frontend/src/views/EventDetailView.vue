@@ -54,9 +54,9 @@ type VolunteerRow = {
 
 type MessageLog = {
   id: string
-  event_id: string | null
-  volunteer_id: string | null
-  to_phone: string
+  recipient_id: string | null
+  recipient_type: string
+  to_phone: string[] | null
   recipient_name: string | null
   body: string
   kind: string
@@ -369,28 +369,31 @@ const sendInvitations = async () => {
       if (!existing.has(inv.id)) invitations.value.unshift(inv)
     })
 
-    // Dispatch personalized WhatsApp invitations (best-effort)
+    const invitationMessages = r.data.flatMap((inv) => {
+      const vol = volunteerById(inv.volunteer_id)
+      if (!vol) return []
+      return [{
+        to: vol.phone_e164,
+        message: fillTemplate(inviteTemplate.value, vol, inv.response_url),
+        volunteer_id: vol.id,
+        recipient_name: vol.full_name,
+      }]
+    })
+
     let sent = 0
-    await Promise.all(
-      r.data.map(async (inv) => {
-        const vol = volunteerById(inv.volunteer_id)
-        if (!vol) return
-        const message = fillTemplate(inviteTemplate.value, vol, inv.response_url)
-        try {
-          await client.post('/whatsapp/message', {
-            to: vol.phone_e164,
-            message,
-            event_id: eventId,
-            volunteer_id: vol.id,
-            recipient_name: vol.full_name,
-            kind: 'invitation',
-          })
-          sent += 1
-        } catch {
-          /* ignore individual send failures */
-        }
-      }),
-    )
+    if (invitationMessages.length > 0) {
+      try {
+        const response = await client.post('/whatsapp/messages', {
+          event_id: eventId,
+          event_name: event.value?.title ?? null,
+          kind: 'invitation',
+          messages: invitationMessages,
+        })
+        sent = response.data.messages.filter((message: { received: boolean }) => message.received).length
+      } catch {
+        sent = 0
+      }
+    }
 
     void loadMessages()
     tableSuccess.value = `${r.data.length} invito/i creato/i · ${sent} messaggio/i WhatsApp inviato/i.`
@@ -460,25 +463,24 @@ const sendStaffMessage = async () => {
   if (msgRecipients.value.length === 0 || !staffTemplate.value.trim()) return
   isSendingMsg.value = true
   msgError.value = ''
+  const staffMessages = msgRecipients.value.map((vol) => ({
+    to: vol.phone_e164,
+    message: fillTemplate(staffTemplate.value, vol),
+    volunteer_id: vol.id,
+    recipient_name: vol.full_name,
+  }))
   let sent = 0
-  await Promise.all(
-    msgRecipients.value.map(async (vol) => {
-      const message = fillTemplate(staffTemplate.value, vol)
-      try {
-        await client.post('/whatsapp/message', {
-          to: vol.phone_e164,
-          message,
-          event_id: eventId,
-          volunteer_id: vol.id,
-          recipient_name: vol.full_name,
-          kind: 'staff',
-        })
-        sent += 1
-      } catch {
-        /* ignore individual failures */
-      }
-    }),
-  )
+  try {
+    const response = await client.post('/whatsapp/messages', {
+      event_id: eventId,
+      event_name: event.value?.title ?? null,
+      kind: 'staff',
+      messages: staffMessages,
+    })
+    sent = response.data.messages.filter((message: { received: boolean }) => message.received).length
+  } catch {
+    sent = 0
+  }
   isSendingMsg.value = false
   void loadMessages()
   if (sent === msgRecipients.value.length) {
@@ -565,6 +567,8 @@ const formatDateTimeFull = (value: string) =>
     minute: '2-digit',
   })
 
+const formatPhoneList = (phones: string[] | null) => phones?.join(', ') ?? ''
+
 onMounted(async () => {
   await Promise.all([
     loadEvent(),
@@ -601,8 +605,8 @@ onMounted(async () => {
             <div v-for="m in messages" :key="m.id" class="msg-item">
               <div class="msg-head">
                 <span class="pill text-xs">{{ kindLabelMap[m.kind] ?? m.kind }}</span>
-                <strong class="msg-to">{{ m.recipient_name ?? m.to_phone }}</strong>
-                <span class="muted text-xs">{{ m.to_phone }}</span>
+                <strong class="msg-to">{{ m.recipient_name ?? formatPhoneList(m.to_phone) }}</strong>
+                <span v-if="m.to_phone?.length" class="muted text-xs">{{ formatPhoneList(m.to_phone) }}</span>
                 <span
                   class="pill text-xs"
                   :class="m.status === 'sent' ? 'pill--success' : 'pill--danger'"

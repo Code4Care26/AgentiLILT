@@ -6,10 +6,15 @@ from pydantic import BaseModel, Field
 class WhatsAppMessageCreate(BaseModel):
     to: str = Field(min_length=8, max_length=32)
     message: str = Field(min_length=1, max_length=4096)
-    event_id: str | None = None
     volunteer_id: str | None = None
     recipient_name: str | None = None
+
+
+class WhatsAppMessagesCreate(BaseModel):
+    event_id: str | None = None
+    event_name: str | None = None
     kind: str = "custom"
+    messages: list[WhatsAppMessageCreate] = Field(min_length=1, max_length=500)
 
 
 class MetaWhatsAppTextPayload(BaseModel):
