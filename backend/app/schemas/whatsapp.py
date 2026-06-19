@@ -2,6 +2,7 @@ from pydantic import BaseModel, Field
 
 
 class WhatsAppMessageCreate(BaseModel):
+    to: str = Field(min_length=8, max_length=32)
     message: str = Field(min_length=1, max_length=4096)
 
 

@@ -7,16 +7,15 @@ from app.schemas.whatsapp import (
     MetaWhatsAppTextPayload,
 )
 
-DUMMY_RECEIVER_NUMBER = "39XXXXXXXXXX"
 META_WHATSAPP_API_VERSION = "v25.0"
 
 
 class WhatsAppService:
-    def build_text_message_request(self, message: str) -> MetaWhatsAppDryRunRequest:
+    def build_text_message_request(self, to: str, message: str) -> MetaWhatsAppDryRunRequest:
         url = f"https://graph.facebook.com/{META_WHATSAPP_API_VERSION}/{settings.whatsapp_phone_number_id}/messages"
         payload = MetaWhatsAppMessagePayload(
             messaging_product="whatsapp",
-            to=DUMMY_RECEIVER_NUMBER,
+            to=to,
             type="text",
             text=MetaWhatsAppTextPayload(body=message),
         )
