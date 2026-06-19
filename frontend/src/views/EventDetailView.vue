@@ -637,34 +637,6 @@ onMounted(async () => {
     <div v-if="event" class="detail-layout">
       <!-- Main column: volunteers table -->
       <div class="detail-main">
-        <!-- Message history -->
-        <section class="surface-panel">
-          <div class="panel-header">
-            <span class="section-title">Storico messaggi</span>
-            <span class="pill">{{ messages.length }}</span>
-          </div>
-
-          <div v-if="messages.length" class="msg-history">
-            <div v-for="m in messages" :key="m.id" class="msg-item">
-              <div class="msg-head">
-                <span class="pill text-xs">{{ kindLabelMap[m.kind] ?? m.kind }}</span>
-                <strong class="msg-to">{{ m.recipient_name ?? formatPhoneList(m.to_phone) }}</strong>
-                <span v-if="m.to_phone?.length" class="muted text-xs">{{ formatPhoneList(m.to_phone) }}</span>
-                <span
-                  class="pill text-xs"
-                  :class="m.status === 'sent' ? 'pill--success' : 'pill--danger'"
-                >
-                  {{ m.status === 'sent' ? 'Inviato' : 'Fallito' }}
-                </span>
-                <span class="muted text-xs msg-time">{{ formatDateTimeFull(m.created_at) }}</span>
-              </div>
-              <p class="msg-body">{{ m.body }}</p>
-            </div>
-          </div>
-
-          <div v-else class="panel-pad muted">Nessun messaggio inviato ancora.</div>
-        </section>
-
         <section class="surface-panel">
           <div class="panel-header">
             <div class="title-with-stats">
@@ -735,6 +707,34 @@ onMounted(async () => {
           <div v-else class="empty-state">
             <p class="muted">Nessun volontario invitato ancora.</p>
           </div>
+        </section>
+
+        <!-- Message history -->
+        <section class="surface-panel">
+          <div class="panel-header">
+            <span class="section-title">Storico messaggi</span>
+            <span class="pill">{{ messages.length }}</span>
+          </div>
+
+          <div v-if="messages.length" class="msg-history">
+            <div v-for="m in messages" :key="m.id" class="msg-item">
+              <div class="msg-head">
+                <span class="pill text-xs">{{ kindLabelMap[m.kind] ?? m.kind }}</span>
+                <strong class="msg-to">{{ m.recipient_name ?? formatPhoneList(m.to_phone) }}</strong>
+                <span v-if="m.to_phone?.length" class="muted text-xs">{{ formatPhoneList(m.to_phone) }}</span>
+                <span
+                  class="pill text-xs"
+                  :class="m.status === 'sent' ? 'pill--success' : 'pill--danger'"
+                >
+                  {{ m.status === 'sent' ? 'Inviato' : 'Fallito' }}
+                </span>
+                <span class="muted text-xs msg-time">{{ formatDateTimeFull(m.created_at) }}</span>
+              </div>
+              <p class="msg-body">{{ m.body }}</p>
+            </div>
+          </div>
+
+          <div v-else class="panel-pad muted">Nessun messaggio inviato ancora.</div>
         </section>
       </div>
 
