@@ -31,6 +31,7 @@ type Volunteer = {
 }
 
 const form = reactive({
+  recipient_type: 'volunteer',
   phone: '',
   recipient_name: '',
   message: 'Ciao! Questo e un messaggio WhatsApp di prova inviato dalla dashboard staff LILT.',
@@ -119,6 +120,14 @@ onMounted(() => {
         </div>
 
         <form class="auth-form" @submit.prevent="submit">
+          <label class="field">
+            <span>Destinatario</span>
+            <select v-model="form.recipient_type">
+              <option value="volunteer">Volontario</option>
+              <option value="event">Evento</option>
+            </select>
+          </label>
+
           <label class="field">
             <span>Volontario</span>
             <select @change="selectVolunteer(($event.target as HTMLSelectElement).value)">
