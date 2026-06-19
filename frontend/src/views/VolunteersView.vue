@@ -35,6 +35,25 @@ type VolunteerImportResult = {
   }>
 }
 
+type VolunteerGroupSummary = {
+  event_id: string
+  title: string
+  location: string
+  starts_at: string
+  ends_at: string
+  status: string
+  slots_needed: number
+  selected_count: number
+  is_assignable: boolean
+  unavailable_reason: string | null
+}
+
+type VolunteerDetailResponse = {
+  volunteer: Volunteer
+  associated_groups: VolunteerGroupSummary[]
+  available_groups: VolunteerGroupSummary[]
+}
+
 type EditableField = 'full_name' | 'phone_e164' | 'email'
 
 const volunteers = ref<Volunteer[]>([])
@@ -47,6 +66,29 @@ const isImportModalOpen = ref(false)
 const importRows = ref<VolunteerImportDraft[]>([])
 const importFileName = ref('')
 const isImportSubmitting = ref(false)
+
+const isVolunteerModalOpen = ref(false)
+const isVolunteerDetailLoading = ref(false)
+const isAssigningGroup = ref(false)
+const volunteerDetailError = ref('')
+const selectedVolunteerDetail = ref<VolunteerDetailResponse | null>(null)
+const selectedGroupEventId = ref('')
+
+const isGroupAssignable = (group: VolunteerGroupSummary): boolean => {
+  return group.is_assignable && group.selected_count < group.slots_needed
+}
+
+const firstAssignableGroupId = (groups: VolunteerGroupSummary[]): string => {
+  return groups.find((group) => isGroupAssignable(group))?.event_id ?? ''
+}
+
+const selectedAvailableGroup = computed(() => {
+  return selectedVolunteerDetail.value?.available_groups.find((group) => group.event_id === selectedGroupEventId.value) ?? null
+})
+
+const canAssignSelectedGroup = computed(() => {
+  return Boolean(selectedAvailableGroup.value && isGroupAssignable(selectedAvailableGroup.value) && !isAssigningGroup.value)
+})
 
 const phoneHeaders = ['telefono', 'phone', 'cellulare', 'mobile', 'tel']
 const fullNameHeaders = ['nomecognome', 'fullname', 'full_name', 'nominativo']
@@ -121,6 +163,29 @@ const buildDraft = (
 
 const findHeaderIndex = (headers: string[], aliases: string[]): number => {
   return headers.findIndex((header) => aliases.includes(header))
+}
+
+const statusLabel = (status: string): string => {
+  const labels: Record<string, string> = {
+    draft: 'Bozza',
+    open: 'Aperto',
+    closed: 'Chiuso',
+    completed: 'Completato',
+  }
+  return labels[status] ?? status
+}
+
+const formatDateTime = (value: string): string => {
+  const date = new Date(value)
+  return new Intl.DateTimeFormat('it-IT', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(date)
+}
+
+const groupOptionLabel = (group: VolunteerGroupSummary): string => {
+  const baseLabel = `${group.title} - ${formatDateTime(group.starts_at)} (${group.selected_count}/${group.slots_needed})`
+  return group.unavailable_reason ? `${baseLabel} - ${group.unavailable_reason}` : baseLabel
 }
 
 const parseUploadedFile = async (file: File): Promise<VolunteerImportDraft[]> => {
@@ -243,6 +308,67 @@ const closeImportModal = () => {
   importFileName.value = ''
 }
 
+const closeVolunteerModal = () => {
+  isVolunteerModalOpen.value = false
+  selectedVolunteerDetail.value = null
+  volunteerDetailError.value = ''
+  selectedGroupEventId.value = ''
+}
+
+const loadVolunteerDetail = async (volunteerId: string) => {
+  isVolunteerDetailLoading.value = true
+  volunteerDetailError.value = ''
+
+  try {
+    const response = await client.get<VolunteerDetailResponse>(`/volunteers/${volunteerId}/detail`)
+    selectedVolunteerDetail.value = response.data
+    selectedGroupEventId.value = firstAssignableGroupId(response.data.available_groups)
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      volunteerDetailError.value = error.response?.data?.detail ?? 'Impossibile caricare i dettagli del contatto'
+    } else {
+      volunteerDetailError.value = 'Impossibile caricare i dettagli del contatto'
+    }
+  } finally {
+    isVolunteerDetailLoading.value = false
+  }
+}
+
+const openVolunteerModal = async (volunteer: Volunteer) => {
+  isVolunteerModalOpen.value = true
+  selectedVolunteerDetail.value = null
+  volunteerDetailError.value = ''
+  selectedGroupEventId.value = ''
+  await loadVolunteerDetail(volunteer.id)
+}
+
+const assignGroupToVolunteer = async () => {
+  const detail = selectedVolunteerDetail.value
+  if (!detail || !selectedGroupEventId.value || !canAssignSelectedGroup.value) {
+    return
+  }
+
+  isAssigningGroup.value = true
+  volunteerDetailError.value = ''
+
+  try {
+    const response = await client.post<VolunteerDetailResponse>(
+      `/volunteers/${detail.volunteer.id}/groups`,
+      { event_id: selectedGroupEventId.value },
+    )
+    selectedVolunteerDetail.value = response.data
+    selectedGroupEventId.value = firstAssignableGroupId(response.data.available_groups)
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      volunteerDetailError.value = error.response?.data?.detail ?? 'Impossibile associare il gruppo selezionato'
+    } else {
+      volunteerDetailError.value = 'Impossibile associare il gruppo selezionato'
+    }
+  } finally {
+    isAssigningGroup.value = false
+  }
+}
+
 const updateDraftField = (index: number, field: EditableField, value: string) => {
   const row = importRows.value[index]
   if (!row) {
@@ -350,7 +476,15 @@ onMounted(() => {
         <p v-if="importMessage" class="success-text">{{ importMessage }}</p>
 
         <ul class="list">
-          <li v-for="volunteer in volunteers" :key="volunteer.id">
+          <li
+            v-for="volunteer in volunteers"
+            :key="volunteer.id"
+            class="volunteer-row"
+            role="button"
+            tabindex="0"
+            @click="openVolunteerModal(volunteer)"
+            @keydown.enter="openVolunteerModal(volunteer)"
+          >
             <div>
               <strong>{{ volunteer.full_name }}</strong>
               <p class="muted">{{ volunteer.phone_e164 }}</p>
@@ -364,6 +498,83 @@ onMounted(() => {
         <strong>Prossimo step</strong>
         <!-- <p class="muted">Import supporta CSV/XLS/XLSX con preview, modifica e rimozione prima della conferma.</p> -->
       </section>
+    </div>
+
+    <div v-if="isVolunteerModalOpen" class="modal-backdrop" role="dialog" aria-modal="true">
+      <div class="modal-sheet contact-modal">
+        <div class="modal-head">
+          <div>
+            <strong>Dettaglio contatto</strong>
+            <p v-if="selectedVolunteerDetail" class="muted">{{ selectedVolunteerDetail.volunteer.full_name }}</p>
+          </div>
+          <button type="button" class="modal-close" @click="closeVolunteerModal" aria-label="Chiudi">×</button>
+        </div>
+
+        <div class="contact-body">
+          <p v-if="isVolunteerDetailLoading" class="muted">Caricamento dettagli...</p>
+          <p v-else-if="volunteerDetailError" class="error-text">{{ volunteerDetailError }}</p>
+
+          <template v-else-if="selectedVolunteerDetail">
+            <section class="contact-card">
+              <p><strong>Telefono:</strong> {{ selectedVolunteerDetail.volunteer.phone_e164 }}</p>
+              <p><strong>Email:</strong> {{ selectedVolunteerDetail.volunteer.email || 'Non disponibile' }}</p>
+              <p>
+                <strong>WhatsApp:</strong>
+                {{ selectedVolunteerDetail.volunteer.whatsapp_opt_in ? 'Attivo' : 'Non attivo' }}
+              </p>
+            </section>
+
+            <section class="contact-card">
+              <div class="section-header">
+                <strong>Gruppi associati</strong>
+                <span class="muted">{{ selectedVolunteerDetail.associated_groups.length }}</span>
+              </div>
+
+              <ul v-if="selectedVolunteerDetail.associated_groups.length > 0" class="group-list">
+                <li v-for="group in selectedVolunteerDetail.associated_groups" :key="group.event_id">
+                  <div>
+                    <strong>{{ group.title }}</strong>
+                    <p class="muted">{{ group.location }} • {{ formatDateTime(group.starts_at) }}</p>
+                  </div>
+                  <span class="pill">{{ statusLabel(group.status) }}</span>
+                </li>
+              </ul>
+              <p v-else class="muted">Nessun gruppo associato.</p>
+            </section>
+
+            <section class="contact-card">
+              <strong>Associa a un gruppo</strong>
+              <div class="assign-row">
+                <select
+                  v-model="selectedGroupEventId"
+                  :disabled="selectedVolunteerDetail.available_groups.length === 0 || isAssigningGroup"
+                >
+                  <option value="" disabled>Seleziona gruppo</option>
+                  <option
+                    v-for="group in selectedVolunteerDetail.available_groups"
+                    :key="group.event_id"
+                    :value="group.event_id"
+                    :disabled="!isGroupAssignable(group)"
+                  >
+                    {{ groupOptionLabel(group) }}
+                  </option>
+                </select>
+                <button
+                  type="button"
+                  class="import-button"
+                  :disabled="!canAssignSelectedGroup"
+                  @click="assignGroupToVolunteer"
+                >
+                  {{ isAssigningGroup ? 'Associazione...' : 'Associa gruppo' }}
+                </button>
+              </div>
+              <p v-if="selectedVolunteerDetail.available_groups.length === 0" class="muted">
+                Non ci sono gruppi disponibili per questo contatto.
+              </p>
+            </section>
+          </template>
+        </div>
+      </div>
     </div>
 
     <div v-if="isImportModalOpen" class="modal-backdrop" role="dialog" aria-modal="true">
@@ -567,5 +778,67 @@ onMounted(() => {
   display: flex;
   justify-content: flex-end;
   gap: 0.6rem;
+}
+
+.volunteer-row {
+  cursor: pointer;
+}
+
+.volunteer-row:hover {
+  background: var(--surface-hover);
+}
+
+.contact-modal {
+  width: min(100%, 860px);
+}
+
+.contact-body {
+  padding: 1rem 1.25rem 1.25rem;
+  display: grid;
+  gap: 0.85rem;
+}
+
+.contact-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.8rem;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.group-list {
+  list-style: none;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.group-list li {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 0.55rem;
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.assign-row {
+  margin-top: 0.5rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.55rem;
+}
+
+.assign-row select {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  padding: 0.45rem 0.55rem;
+}
+
+@media (max-width: 840px) {
+  .assign-row {
+    grid-template-columns: 1fr;
+  }
 }
 </style>
