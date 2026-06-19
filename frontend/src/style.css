@@ -656,3 +656,106 @@ p {
         align-items: stretch;
     }
 }
+/* Event detail page */
+.detail-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+    margin-top: 1rem;
+}
+
+.detail-card--full {
+    grid-column: 1 / -1;
+}
+
+.detail-card {
+    align-self: start;
+}
+
+.detail-list {
+    display: grid;
+    gap: 0;
+    margin: 0.75rem 0 0;
+}
+
+.detail-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.55rem 0;
+    border-bottom: 1px solid var(--line);
+    font-size: 0.9rem;
+}
+
+.detail-row:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+}
+
+.detail-row dt {
+    color: var(--muted);
+    flex-shrink: 0;
+}
+
+.detail-row dd {
+    margin: 0;
+    text-align: right;
+}
+
+/* Clickable cards */
+.clickable-card {
+    cursor: pointer;
+    transition: box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.clickable-card:hover {
+    border-color: var(--line-strong);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+/* Pill variants */
+.pill--success {
+    background: rgba(63, 166, 106, 0.12);
+    color: #2d7a4f;
+    border-color: rgba(63, 166, 106, 0.3);
+}
+
+.pill--danger {
+    background: rgba(232, 29, 37, 0.08);
+    color: var(--accent-strong);
+    border-color: rgba(232, 29, 37, 0.2);
+}
+
+/* Volunteer selection row */
+.volunteer-row {
+    cursor: pointer;
+    transition: background-color 0.12s ease;
+    border-radius: 6px;
+    padding: 0.7rem 0.5rem;
+}
+
+.volunteer-row:hover {
+    background: var(--surface-strong);
+}
+
+.volunteer-row.selected {
+    background: rgba(232, 29, 37, 0.05);
+}
+
+.check-mark {
+    width: 20px;
+    text-align: center;
+    color: var(--accent);
+    font-weight: 700;
+}
+
+.link-small {
+    font-size: 0.78rem;
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.link-small:hover {
+    color: var(--accent-strong);
+}

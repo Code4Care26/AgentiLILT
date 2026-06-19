@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import axios from 'axios'
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 
 import client from '../api/client'
 import StaffShell from '../components/StaffShell.vue'
@@ -71,6 +72,7 @@ const typeLabelMap: Record<string, string> = {
 }
 
 const sortedEvents = computed(() => events.value)
+const router = useRouter()
 
 const toEventDateTime = (date: string, time: string) => `${date}T${time}:00`
 
@@ -190,7 +192,7 @@ onMounted(() => {
     </div>
 
     <div v-else class="hero-grid">
-      <article v-for="event in sortedEvents" :key="event.id" class="list-card event-card">
+      <article v-for="event in sortedEvents" :key="event.id" class="list-card event-card clickable-card" @click="router.push(`/events/${event.id}`)">
         <div class="section-header">
           <strong>{{ event.title }}</strong>
           <span class="pill">{{ statusLabelMap[event.status] ?? event.status }}</span>

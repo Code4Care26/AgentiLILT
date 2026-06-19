@@ -1,7 +1,7 @@
 import axios from 'axios'
 
 const client = axios.create({
-    baseURL: '/api',
+    baseURL: '/api/v1',
 })
 
 client.interceptors.request.use((config) => {

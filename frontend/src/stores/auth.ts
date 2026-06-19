@@ -10,10 +10,6 @@ type LoginPayload = {
 
 type LoginResponse = {
     access_token: string
-    user: {
-        email: string
-        name: string
-    }
 }
 
 const TOKEN_KEY = 'lilt_token'
@@ -34,7 +30,7 @@ export const useAuthStore = defineStore('auth', () => {
         const response = await client.post<LoginResponse>('/auth/login', payload)
 
         token.value = response.data.access_token
-        email.value = response.data.user.email
+        email.value = payload.email
 
         localStorage.setItem(TOKEN_KEY, token.value)
         localStorage.setItem(USER_KEY, email.value)
