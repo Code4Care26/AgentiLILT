@@ -1,23 +1,35 @@
-from __future__ import annotations
-
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import AnyUrl, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    app_name: str = 'LILT Volunteer Platform API'
-    database_url: str = 'postgresql+psycopg://lilt:lilt@localhost:5432/lilt'
-    cors_origins: list[str] = Field(default_factory=lambda: ['http://localhost:5173'])
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    model_config = SettingsConfigDict(
-        env_file='.env',
-        env_file_encoding='utf-8',
-        case_sensitive=False,
+    app_name: str = "LILT Volunteers API"
+    app_env: str = "development"
+    app_debug: bool = True
+    app_host: str = "0.0.0.0"
+    app_port: int = 8000
+    public_base_url: AnyUrl | str = "http://localhost:5173"
+
+    database_url: str = Field(
+        default="postgresql+psycopg://postgres:postgres@localhost:5432/lilt_volunteers"
     )
 
+    jwt_secret_key: str = "change-this-in-production"
+    jwt_algorithm: str = "HS256"
+    jwt_access_token_expire_minutes: int = 60 * 8
 
-@lru_cache
+    invitation_token_secret: str = "change-this-in-production-too"
+    invitation_token_salt: str = "volunteer-invitation"
+    invitation_token_ttl_hours: int = 24 * 7
+
+
+@lru_cache(maxsize=1)
 def get_settings() -> Settings:
     return Settings()
+
+
+settings = get_settings()
