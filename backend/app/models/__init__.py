@@ -1,6 +1,6 @@
 from app.models.audit_log import AuditLog
 from app.models.event import Event, EventStatus
-from app.models.event_final_volunteer import EventFinalVolunteer
+from app.models.event_assignment import EventAssignment
 from app.models.invitation import Invitation, InvitationResponse
 from app.models.staff_user import StaffUser
 from app.models.volunteer import Volunteer
@@ -9,7 +9,7 @@ __all__ = [
     "AuditLog",
     "Event",
     "EventStatus",
-    "EventFinalVolunteer",
+    "EventAssignment",
     "Invitation",
     "InvitationResponse",
     "StaffUser",
