@@ -11,6 +11,13 @@ class VolunteerCreate(BaseModel):
     whatsapp_opt_in: bool = True
 
 
+class ContactCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=255)
+    phone: str = Field(min_length=8, max_length=32)
+    email: str = Field(max_length=255)
+    whatsapp_opt_in: bool = True
+
+
 class VolunteerRead(BaseModel):
     id: uuid.UUID
     full_name: str

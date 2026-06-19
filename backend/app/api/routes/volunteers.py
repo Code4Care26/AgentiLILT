@@ -6,18 +6,18 @@ from app.api.deps import get_current_staff
 from app.core.database import get_db
 from app.models.staff_user import StaffUser
 from app.models.volunteer import Volunteer
-from app.schemas.volunteer import VolunteerCreate, VolunteerRead
+from app.schemas.volunteer import ContactCreate, VolunteerRead
 
 router = APIRouter()
 
 
 @router.post("", response_model=VolunteerRead, status_code=status.HTTP_201_CREATED)
 def create_volunteer(
-    payload: VolunteerCreate,
+    payload: ContactCreate,
     db: Session = Depends(get_db),
     _: StaffUser = Depends(get_current_staff),
 ) -> VolunteerRead:
-    existing = db.scalar(select(Volunteer).where(Volunteer.phone_e164 == payload.phone_e164))
+    existing = db.scalar(select(Volunteer).where(Volunteer.phone_e164 == payload.phone))
     if existing:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -25,9 +25,9 @@ def create_volunteer(
         )
 
     volunteer = Volunteer(
-        full_name=payload.full_name,
-        phone_e164=payload.phone_e164,
-        email=payload.email,
+        full_name=payload.name,
+        phone_e164=payload.phone,
+        email=payload.email or None,
         whatsapp_opt_in=payload.whatsapp_opt_in,
     )
     db.add(volunteer)
