@@ -33,7 +33,10 @@ def login_staff(payload: StaffLoginRequest, db: Session = Depends(get_db)) -> Ac
     if not staff or not verify_password(payload.password, staff.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
 
-    return AccessTokenResponse(access_token=create_access_token(subject=str(staff.id)))
+    return AccessTokenResponse(
+        access_token=create_access_token(subject=str(staff.id)),
+        user=StaffIdentity(id=str(staff.id), email=staff.email),
+    )
 
 
 @router.get("/me", response_model=StaffIdentity)
