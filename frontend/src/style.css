@@ -32,6 +32,10 @@
     --app-bg: #f3f3f4;
     --container: #ffffff;
 
+    --select-accent: #5e5ce6;
+    --select-bg: rgba(94, 92, 230, 0.07);
+    --select-bg-hover: rgba(94, 92, 230, 0.11);
+
     --success: #3fa66a;
 
     --radius-sm: 6px;
@@ -785,22 +789,35 @@ button.rail-row:hover,
     flex-wrap: wrap;
 }
 
-.bulk-bar {
+/* Floating bulk action bar — overlays content, never shifts layout */
+.bulk-float {
+    position: fixed;
+    bottom: 1.5rem;
+    left: calc(50% + 116px);
+    transform: translateX(-50%);
+    z-index: 40;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    margin: 0.85rem 1rem 0;
-    padding: 0.6rem 0.85rem;
-    background: var(--surface-strong);
+    gap: 0.5rem;
+    padding: 0.45rem 0.55rem 0.45rem 0.9rem;
+    background: var(--container);
     border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
+    border-radius: 10px;
+    box-shadow: var(--shadow-pop);
 }
 
 .bulk-count {
     font-size: 0.84rem;
     font-weight: 550;
     color: var(--ink);
+    white-space: nowrap;
+}
+
+.bulk-divider {
+    width: 1px;
+    height: 20px;
+    background: var(--line-strong);
+    margin: 0 0.15rem;
 }
 
 .bulk-actions {
@@ -808,6 +825,17 @@ button.rail-row:hover,
     gap: 0.5rem;
     align-items: center;
     flex-wrap: wrap;
+}
+
+.bulkbar-enter-active,
+.bulkbar-leave-active {
+    transition: opacity 0.16s var(--ease), transform 0.16s var(--ease);
+}
+
+.bulkbar-enter-from,
+.bulkbar-leave-to {
+    opacity: 0;
+    transform: translateX(-50%) translateY(8px);
 }
 
 .vol-table {
@@ -831,7 +859,7 @@ button.rail-row:hover,
 .vol-thead,
 .vol-trow {
     display: grid;
-    grid-template-columns: 38px minmax(0, 1fr) 150px 220px;
+    grid-template-columns: 38px minmax(0, 1fr) 160px;
     align-items: center;
     gap: 0.75rem;
     padding: 0.6rem 0.85rem;
@@ -849,7 +877,8 @@ button.rail-row:hover,
 
 .vol-trow {
     border-bottom: 1px solid var(--line);
-    transition: background-color 0.12s var(--ease);
+    cursor: pointer;
+    transition: background-color 0.12s var(--ease), box-shadow 0.12s var(--ease);
 }
 
 .vol-trow:last-child {
@@ -861,7 +890,12 @@ button.rail-row:hover,
 }
 
 .vol-trow.selected {
-    background: var(--accent-soft);
+    background: var(--select-bg);
+    box-shadow: inset 2px 0 0 var(--select-accent);
+}
+
+.vol-trow.selected:hover {
+    background: var(--select-bg-hover);
 }
 
 .vol-check {
@@ -874,7 +908,7 @@ button.rail-row:hover,
 .vol-check input {
     width: 15px;
     height: 15px;
-    accent-color: var(--accent);
+    accent-color: var(--select-accent);
     cursor: pointer;
 }
 
@@ -893,12 +927,6 @@ button.rail-row:hover,
 .vol-col-state {
     display: flex;
     align-items: center;
-}
-
-.vol-col-actions {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
     justify-content: flex-end;
 }
 
@@ -975,8 +1003,7 @@ button.rail-row:hover,
         grid-template-columns: 32px minmax(0, 1fr);
         grid-template-areas:
             'check identity'
-            '. state'
-            '. actions';
+            '. state';
         row-gap: 0.4rem;
     }
 
@@ -991,10 +1018,6 @@ button.rail-row:hover,
 
     .vol-col-state {
         grid-area: state;
-    }
-
-    .vol-col-actions {
-        grid-area: actions;
         justify-content: flex-start;
     }
 }
@@ -1285,6 +1308,13 @@ button.rail-row:hover,
 
 /* ── Responsive ────────────────────────────────────────────────── */
 @media (max-width: 900px) {
+
+    .bulk-float {
+        left: 50%;
+        right: auto;
+        width: max-content;
+        max-width: calc(100vw - 2rem);
+    }
 
     .staff-shell,
     .hero-grid,
