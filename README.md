@@ -34,4 +34,8 @@ uvicorn app.main:app --reload
 docker compose up --build
 ```
 
-API health check: `GET http://localhost:8000/healthz`
+Frontend: `http://localhost:5173`
+
+API docs: `http://localhost:8000/docs`
+
+API health check: `GET http://localhost:8000/health`
