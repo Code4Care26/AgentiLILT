@@ -1,7 +1,7 @@
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_staff
@@ -108,7 +108,19 @@ def list_event_final_volunteers(
         .where(EventAssignment.event_id == event.id)
         .order_by(EventAssignment.created_at.asc())
     ).all()
-    return [EventFinalVolunteerRead.model_validate(selection) for selection in final_volunteers]
+    staffed = db.scalars(
+        select(Invitation)
+        .where(Invitation.event_id == event.id, Invitation.is_staffed.is_(True))
+        .order_by(Invitation.created_at.asc())
+    ).all()
+    return [
+        EventFinalVolunteerRead(
+            id=inv.id,
+            event_id=inv.event_id,
+            volunteer_id=inv.volunteer_id,
+        )
+        for inv in staffed
+    ]
 
 
 @router.put("/{event_id}/final-volunteers", response_model=list[EventFinalVolunteerRead])
@@ -138,20 +150,22 @@ def update_event_final_volunteers(
                 detail=f"Invalid volunteer id: {volunteer_id}",
             ) from exc
 
-    accepted_volunteer_ids = set(
-        db.scalars(
-            select(Invitation.volunteer_id).where(
-                Invitation.event_id == event.id,
-                Invitation.response == InvitationResponse.accepted,
-            )
-        ).all()
-    )
-    invalid_volunteer_ids = [
-        volunteer_id
-        for volunteer_id, parsed_volunteer_id in zip(unique_volunteer_ids, parsed_volunteer_ids, strict=False)
-        if parsed_volunteer_id not in accepted_volunteer_ids
+    target_ids = set(parsed_volunteer_ids)
+
+    # All invitations for this event keyed by volunteer id.
+    invitations = db.scalars(
+        select(Invitation).where(Invitation.event_id == event.id)
+    ).all()
+    invitation_by_volunteer = {inv.volunteer_id: inv for inv in invitations}
+
+    # Selected volunteers must have an accepted invitation for this event.
+    invalid = [
+        str(vid)
+        for vid in target_ids
+        if vid not in invitation_by_volunteer
+        or invitation_by_volunteer[vid].response != InvitationResponse.accepted
     ]
-    if invalid_volunteer_ids:
+    if invalid:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Final volunteers must be chosen from accepted invitations.",
@@ -165,7 +179,21 @@ def update_event_final_volunteers(
         db.add(selection)
         selections.append(selection)
 
+    # Flip the is_staffed flag to match the requested selection.
+    for inv in invitations:
+        inv.is_staffed = inv.volunteer_id in target_ids
+        db.add(inv)
+
     db.commit()
-    for selection in selections:
-        db.refresh(selection)
-    return [EventFinalVolunteerRead.model_validate(selection) for selection in selections]
+
+    staffed = [inv for inv in invitations if inv.is_staffed]
+    for inv in staffed:
+        db.refresh(inv)
+    return [
+        EventFinalVolunteerRead(
+            id=inv.id,
+            event_id=inv.event_id,
+            volunteer_id=inv.volunteer_id,
+        )
+        for inv in staffed
+    ]
