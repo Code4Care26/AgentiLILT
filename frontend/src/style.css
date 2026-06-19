@@ -1265,6 +1265,16 @@ button.rail-row:hover,
         grid-area: state;
         justify-content: flex-start;
     }
+
+    .admin-thead {
+        display: none;
+    }
+
+    .admin-trow {
+        grid-template-columns: 1fr;
+        gap: 0.45rem;
+        align-items: flex-start;
+    }
 }
 
 /* ── Lists ─────────────────────────────────────────────────────── */
@@ -1727,6 +1737,150 @@ button.rail-row:hover,
 .link-small:hover {
     color: var(--accent-strong);
     border-bottom-color: var(--accent);
+}
+
+/* ── Admin area ───────────────────────────────────────────────── */
+.admin-page {
+    display: grid;
+    gap: 1rem;
+}
+
+.admin-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    width: fit-content;
+    padding: 0.18rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+}
+
+.admin-tab {
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    padding: 0.4rem 0.7rem;
+    background: transparent;
+    color: var(--ink-soft);
+    cursor: pointer;
+    font-size: 0.84rem;
+    font-weight: 500;
+    transition: background-color 0.13s var(--ease), border-color 0.13s var(--ease), color 0.13s var(--ease);
+}
+
+.admin-tab:hover {
+    color: var(--ink);
+    background: var(--surface-hover);
+}
+
+.admin-tab.active {
+    color: var(--ink);
+    background: var(--container);
+    border-color: var(--line-strong);
+    box-shadow: var(--shadow-sm);
+}
+
+.admin-profile-card,
+.account-settings-card {
+    max-width: 760px;
+}
+
+.admin-profile-head {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    padding-bottom: 1rem;
+    border-bottom: 1px solid var(--line);
+}
+
+.admin-avatar {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: var(--radius);
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+    font-size: 1.1rem;
+    font-weight: 700;
+}
+
+.admin-profile-title {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.35rem;
+    min-width: 0;
+}
+
+.admin-profile-title h2 {
+    word-break: break-word;
+}
+
+.admin-detail-list {
+    margin: 1rem 0 0;
+}
+
+.admin-list-panel {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--container);
+    overflow: hidden;
+}
+
+.admin-table {
+    display: grid;
+}
+
+.admin-thead,
+.admin-trow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 120px 160px;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.65rem 0.9rem;
+}
+
+.admin-thead {
+    background: var(--surface-strong);
+    border-bottom: 1px solid var(--line);
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+}
+
+.admin-trow {
+    border-bottom: 1px solid var(--line);
+}
+
+.admin-trow:last-child {
+    border-bottom: 0;
+}
+
+.admin-identity {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    min-width: 0;
+}
+
+.admin-identity strong,
+.admin-identity span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.account-form {
+    display: grid;
+    gap: 0.95rem;
+}
+
+.account-actions {
+    display: flex;
+    justify-content: flex-end;
 }
 
 /* ── Message composer ──────────────────────────────────────────── */
