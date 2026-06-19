@@ -22,6 +22,7 @@ const logout = () => {
   <div class="staff-shell page-shell">
     <aside class="sidebar">
       <div class="brand">
+        <div class="brand-mark" aria-hidden="true"></div>
         <strong>LILT Volontari</strong>
         <small>Bootstrap operativo per hackathon</small>
       </div>
@@ -35,7 +36,7 @@ const logout = () => {
 
       <div>
         <small>Route attuale</small>
-        <div>{{ currentPath }}</div>
+        <div class="route-chip">{{ currentPath }}</div>
       </div>
 
       <button class="ghost-button" type="button" @click="logout">Logout</button>

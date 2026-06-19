@@ -42,6 +42,17 @@ class EventSummary(BaseModel):
     accepted_count: int = 0
 
 
+class EventCreateRequest(BaseModel):
+    title: str
+    type: str
+    location: str
+    date: str
+    start_time: str
+    end_time: str
+    slots_needed: int
+    notes: Optional[str] = None
+
+
 class InvitationDetail(BaseModel):
     token: str
     event_id: str
@@ -190,6 +201,24 @@ def list_volunteers() -> list[Volunteer]:
 @router.get('/events', response_model=list[EventSummary])
 def list_events() -> list[EventSummary]:
     return EVENTS
+
+
+@router.post('/events', response_model=EventSummary, status_code=status.HTTP_201_CREATED)
+def create_event(payload: EventCreateRequest) -> EventSummary:
+    event = EventSummary(
+        id=f"evt-{int(datetime.now(timezone.utc).timestamp())}",
+        title=payload.title,
+        type=payload.type,
+        location=payload.location,
+        date=payload.date,
+        start_time=payload.start_time,
+        end_time=payload.end_time,
+        slots_needed=payload.slots_needed,
+        status='draft',
+        accepted_count=0,
+    )
+    EVENTS.insert(0, event)
+    return event
 
 
 @router.get('/events/{event_id}', response_model=EventSummary)

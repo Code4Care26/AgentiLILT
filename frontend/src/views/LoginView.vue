@@ -39,6 +39,7 @@ const submit = async () => {
     <section class="auth-card">
       <header class="auth-header">
         <div>
+          <div class="brand-mark" aria-hidden="true"></div>
           <h1>LILT Volontari</h1>
           <p class="muted">Accesso staff per eventi, candidature e report ore.</p>
         </div>
