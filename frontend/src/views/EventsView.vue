@@ -8,14 +8,14 @@ import StaffShell from '../components/StaffShell.vue'
 type EventSummary = {
   id: string
   title: string
-  type: string
   location: string
-  date: string
-  start_time: string
-  end_time: string
+  description: string | null
+  starts_at: string
+  ends_at: string
   slots_needed: number
   status: string
-  accepted_count: number
+  created_at: string
+  updated_at: string
 }
 
 type EventCreatePayload = {
@@ -27,6 +27,16 @@ type EventCreatePayload = {
   end_time: string
   slots_needed: number
   notes: string
+}
+
+type EventCreateRequest = {
+  title: string
+  description: string | null
+  location: string
+  starts_at: string
+  ends_at: string
+  slots_needed: number
+  status: 'draft'
 }
 
 const events = ref<EventSummary[]>([])
@@ -62,11 +72,29 @@ const typeLabelMap: Record<string, string> = {
 
 const sortedEvents = computed(() => events.value)
 
+const toEventDateTime = (date: string, time: string) => `${date}T${time}:00`
+
+const getEventType = (event: EventSummary) => {
+  const [type] = event.description?.split('\n', 1) ?? []
+  return type && typeLabelMap[type] ? type : 'altro'
+}
+
+const getEventNotes = (event: EventSummary) => {
+  const [, ...notes] = event.description?.split('\n') ?? []
+  return notes.join('\n')
+}
+
 const formatDate = (value: string) =>
-  new Date(`${value}T00:00:00`).toLocaleDateString('it-IT', {
+  new Date(value).toLocaleDateString('it-IT', {
     day: 'numeric',
     month: 'long',
     year: 'numeric',
+  })
+
+const formatTime = (value: string) =>
+  new Date(value).toLocaleTimeString('it-IT', {
+    hour: '2-digit',
+    minute: '2-digit',
   })
 
 const loadEvents = async () => {
@@ -115,7 +143,15 @@ const createEvent = async () => {
   successMessage.value = ''
 
   try {
-    const response = await client.post<EventSummary>('/events', form)
+    const response = await client.post<EventSummary>('/events', {
+      title: form.title,
+      description: [form.type, form.notes].filter(Boolean).join('\n') || null,
+      location: form.location,
+      starts_at: toEventDateTime(form.date, form.start_time),
+      ends_at: toEventDateTime(form.date, form.end_time),
+      slots_needed: form.slots_needed,
+      status: 'draft',
+    } satisfies EventCreateRequest)
     events.value = [response.data, ...events.value]
     successMessage.value = 'Evento creato con successo'
     closeModal()
@@ -159,10 +195,10 @@ onMounted(() => {
           <strong>{{ event.title }}</strong>
           <span class="pill">{{ statusLabelMap[event.status] ?? event.status }}</span>
         </div>
-        <p class="muted">{{ typeLabelMap[event.type] ?? event.type }} · {{ formatDate(event.date) }}</p>
-        <p>{{ event.location }} · {{ event.start_time }} - {{ event.end_time }}</p>
+        <p class="muted">{{ typeLabelMap[getEventType(event)] }} · {{ formatDate(event.starts_at) }}</p>
+        <p>{{ event.location }} · {{ formatTime(event.starts_at) }} - {{ formatTime(event.ends_at) }}</p>
         <p>Posti richiesti: {{ event.slots_needed }}</p>
-        <p class="muted">Confermati mock: {{ event.accepted_count }}</p>
+        <p v-if="getEventNotes(event)" class="muted">{{ getEventNotes(event) }}</p>
       </article>
     </div>
 
