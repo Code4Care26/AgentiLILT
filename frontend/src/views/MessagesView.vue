@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import axios from 'axios'
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 
 import client from '../api/client'
 import StaffShell from '../components/StaffShell.vue'
@@ -37,6 +37,12 @@ type EventSummary = {
   starts_at: string
 }
 
+type InvitationRead = {
+  id: string
+  volunteer_id: string
+  response: 'pending' | 'accepted' | 'declined'
+}
+
 const form = reactive({
   recipient_type: 'volunteer',
   selected_recipient_id: '',
@@ -51,6 +57,14 @@ const successMessage = ref('')
 const messages = ref<TestMessageRecord[]>([])
 const volunteers = ref<Volunteer[]>([])
 const events = ref<EventSummary[]>([])
+const eventInvitations = ref<InvitationRead[]>([])
+const isLoadingEventVolunteers = ref(false)
+
+const selectedEventVolunteers = computed(() =>
+  eventInvitations.value
+    .map((invitation) => volunteers.value.find((volunteer) => volunteer.id === invitation.volunteer_id))
+    .filter((volunteer): volunteer is Volunteer => Boolean(volunteer)),
+)
 
 const selectVolunteer = (volunteerId: string) => {
   const volunteer = volunteers.value.find((item) => item.id === volunteerId)
@@ -59,9 +73,28 @@ const selectVolunteer = (volunteerId: string) => {
     return
   }
 
+  eventInvitations.value = []
   form.phone = volunteer.phone_e164
   form.recipient_name = volunteer.full_name
   form.selected_recipient_id = volunteer.id
+}
+
+const loadEventVolunteers = async (eventId: string) => {
+  isLoadingEventVolunteers.value = true
+  eventInvitations.value = []
+
+  try {
+    const response = await client.get<InvitationRead[]>(`/events/${eventId}/invitations`)
+    eventInvitations.value = response.data
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      errorMessage.value = error.response?.data?.detail ?? 'Impossibile caricare i volontari associati all\'evento'
+    } else {
+      errorMessage.value = 'Impossibile caricare i volontari associati all\'evento'
+    }
+  } finally {
+    isLoadingEventVolunteers.value = false
+  }
 }
 
 const selectEvent = (eventId: string) => {
@@ -74,6 +107,7 @@ const selectEvent = (eventId: string) => {
   form.phone = ''
   form.recipient_name = selectedEvent.title
   form.selected_recipient_id = selectedEvent.id
+  void loadEventVolunteers(selectedEvent.id)
 }
 
 const selectFirstRecipient = () => {
@@ -90,6 +124,7 @@ const selectFirstRecipient = () => {
 }
 
 const handleRecipientTypeChange = () => {
+  eventInvitations.value = []
   form.selected_recipient_id = ''
   form.phone = ''
   form.recipient_name = ''
@@ -210,15 +245,17 @@ onMounted(() => {
             </select>
           </label>
 
-          <label class="field">
-            <span>Numero di telefono</span>
-            <input v-model="form.phone" type="text" placeholder="Numero WhatsApp in formato internazionale" required />
-          </label>
-
-          <label class="field">
-            <span>Nome destinatario</span>
-            <input v-model="form.recipient_name" type="text" placeholder="Nome destinatario" />
-          </label>
+          <div v-if="form.recipient_type === 'event'" class="event-recipient-list">
+            <span>Volontari associati</span>
+            <p v-if="isLoadingEventVolunteers" class="muted text-sm">Caricamento volontari...</p>
+            <ul v-else-if="selectedEventVolunteers.length > 0">
+              <li v-for="volunteer in selectedEventVolunteers" :key="volunteer.id">
+                <strong>{{ volunteer.full_name }}</strong>
+                <p class="muted text-sm">{{ volunteer.phone_e164 }}</p>
+              </li>
+            </ul>
+            <p v-else class="muted text-sm">Nessun volontario associato a questo evento.</p>
+          </div>
 
           <label class="field">
             <span>Testo del messaggio</span>
