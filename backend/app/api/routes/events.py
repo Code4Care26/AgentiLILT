@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_staff
 from app.core.database import get_db
 from app.models.event import Event
-from app.models.event_final_volunteer import EventFinalVolunteer
+from app.models.event_assignment import EventAssignment
 from app.models.invitation import Invitation, InvitationResponse
 from app.models.staff_user import StaffUser
 from app.schemas.event import EventCreate, EventRead
@@ -86,9 +86,9 @@ def list_event_final_volunteers(
     parsed_event_id = _parse_event_id(event_id)
     event = _get_event_or_404(db, parsed_event_id)
     final_volunteers = db.scalars(
-        select(EventFinalVolunteer)
-        .where(EventFinalVolunteer.event_id == event.id)
-        .order_by(EventFinalVolunteer.created_at.asc())
+        select(EventAssignment)
+        .where(EventAssignment.event_id == event.id)
+        .order_by(EventAssignment.created_at.asc())
     ).all()
     return [EventFinalVolunteerRead.model_validate(selection) for selection in final_volunteers]
 
@@ -139,11 +139,11 @@ def update_event_final_volunteers(
             detail="Final volunteers must be chosen from accepted invitations.",
         )
 
-    db.execute(delete(EventFinalVolunteer).where(EventFinalVolunteer.event_id == event.id))
+    db.execute(delete(EventAssignment).where(EventAssignment.event_id == event.id))
 
-    selections: list[EventFinalVolunteer] = []
+    selections: list[EventAssignment] = []
     for parsed_volunteer_id in parsed_volunteer_ids:
-        selection = EventFinalVolunteer(event_id=event.id, volunteer_id=parsed_volunteer_id)
+        selection = EventAssignment(event_id=event.id, volunteer_id=parsed_volunteer_id)
         db.add(selection)
         selections.append(selection)
 
