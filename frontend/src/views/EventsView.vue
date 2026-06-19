@@ -71,8 +71,11 @@ const typeLabelMap: Record<string, string> = {
   altro: 'Altro',
 }
 
-const sortedEvents = computed(() => events.value)
 const router = useRouter()
+
+const statusFilter = ref<'all' | 'draft' | 'open' | 'closed' | 'completed'>('all')
+const typeFilter = ref<'all' | 'tour_prevenzione' | 'raccolta_fondi' | 'altro'>('all')
+const searchQuery = ref('')
 
 const toEventDateTime = (date: string, time: string) => `${date}T${time}:00`
 
@@ -84,6 +87,52 @@ const getEventType = (event: EventSummary) => {
 const getEventNotes = (event: EventSummary) => {
   const [, ...notes] = event.description?.split('\n') ?? []
   return notes.join('\n')
+}
+
+const sortedEvents = computed(() =>
+  [...events.value].sort(
+    (a, b) => new Date(b.starts_at).getTime() - new Date(a.starts_at).getTime(),
+  ),
+)
+
+const statusTabs = computed(() => {
+  const base = [
+    { key: 'all' as const, label: 'Tutti' },
+    { key: 'open' as const, label: 'Aperto' },
+    { key: 'draft' as const, label: 'Bozza' },
+    { key: 'closed' as const, label: 'Chiuso' },
+    { key: 'completed' as const, label: 'Completato' },
+  ]
+  return base.map((tab) => ({
+    ...tab,
+    count:
+      tab.key === 'all'
+        ? events.value.length
+        : events.value.filter((e) => e.status === tab.key).length,
+  }))
+})
+
+const filteredEvents = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  return sortedEvents.value.filter((event) => {
+    if (statusFilter.value !== 'all' && event.status !== statusFilter.value) return false
+    if (typeFilter.value !== 'all' && getEventType(event) !== typeFilter.value) return false
+    if (q) {
+      const haystack = `${event.title} ${event.location} ${getEventNotes(event)}`.toLowerCase()
+      if (!haystack.includes(q)) return false
+    }
+    return true
+  })
+})
+
+const hasActiveFilters = computed(
+  () => statusFilter.value !== 'all' || typeFilter.value !== 'all' || searchQuery.value.trim() !== '',
+)
+
+const clearFilters = () => {
+  statusFilter.value = 'all'
+  typeFilter.value = 'all'
+  searchQuery.value = ''
 }
 
 const formatDate = (value: string) =>
@@ -175,33 +224,89 @@ onMounted(() => {
 
 <template>
   <StaffShell title="Eventi" subtitle="Elenco eventi con creazione rapida in mock locale per costruire il flusso staff.">
-    <div class="page-toolbar">
-      <div>
-        <strong>Catalogo eventi</strong>
-        <p class="muted">Crea un nuovo evento LILT e vedilo comparire subito nella lista.</p>
-      </div>
+    <div class="page-toolbar toolbar-end">
       <button class="primary-button" type="button" @click="openModal">Nuovo evento</button>
     </div>
 
     <p v-if="successMessage" class="pill page-feedback">{{ successMessage }}</p>
     <p v-if="errorMessage" class="error-text page-feedback">{{ errorMessage }}</p>
 
+    <div class="filter-bar">
+      <div class="seg-tabs" role="tablist">
+        <button
+          v-for="tab in statusTabs"
+          :key="tab.key"
+          class="seg-tab"
+          :class="{ active: statusFilter === tab.key }"
+          type="button"
+          role="tab"
+          :aria-selected="statusFilter === tab.key"
+          @click="statusFilter = tab.key"
+        >
+          {{ tab.label }}
+          <span class="seg-count">{{ tab.count }}</span>
+        </button>
+      </div>
+
+      <div class="filter-controls">
+        <select v-model="typeFilter" class="filter-select" aria-label="Filtra per tipo">
+          <option value="all">Tutti i tipi</option>
+          <option value="tour_prevenzione">Tour prevenzione</option>
+          <option value="raccolta_fondi">Raccolta fondi</option>
+          <option value="altro">Altro</option>
+        </select>
+        <div class="search-field">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
+          <input v-model="searchQuery" type="search" placeholder="Cerca eventi…" />
+        </div>
+      </div>
+    </div>
+
     <div v-if="isLoading" class="list-card empty-panel">
       <strong>Caricamento eventi...</strong>
       <p class="muted">Recupero dei dati mock dal backend locale.</p>
     </div>
 
-    <div v-else class="hero-grid">
-      <article v-for="event in sortedEvents" :key="event.id" class="list-card event-card clickable-card" @click="router.push(`/events/${event.id}`)">
-        <div class="section-header">
+    <div v-else-if="filteredEvents.length" class="event-table">
+      <div class="event-thead">
+        <span>Evento</span>
+        <span>Tipo</span>
+        <span>Data</span>
+        <span>Luogo</span>
+        <span class="ev-col-center">Posti</span>
+        <span class="ev-col-state">Stato</span>
+      </div>
+
+      <button
+        v-for="event in filteredEvents"
+        :key="event.id"
+        class="event-trow"
+        type="button"
+        @click="router.push(`/events/${event.id}`)"
+      >
+        <span class="ev-identity">
           <strong>{{ event.title }}</strong>
-          <span class="pill">{{ statusLabelMap[event.status] ?? event.status }}</span>
-        </div>
-        <p class="muted">{{ typeLabelMap[getEventType(event)] }} · {{ formatDate(event.starts_at) }}</p>
-        <p>{{ event.location }} · {{ formatTime(event.starts_at) }} - {{ formatTime(event.ends_at) }}</p>
-        <p>Posti richiesti: {{ event.slots_needed }}</p>
-        <p v-if="getEventNotes(event)" class="muted">{{ getEventNotes(event) }}</p>
-      </article>
+          <span v-if="getEventNotes(event)" class="muted text-sm ev-notes">{{ getEventNotes(event) }}</span>
+        </span>
+        <span class="ev-type">{{ typeLabelMap[getEventType(event)] }}</span>
+        <span class="ev-date">
+          {{ formatDate(event.starts_at) }}
+          <span class="muted text-xs">{{ formatTime(event.starts_at) }} – {{ formatTime(event.ends_at) }}</span>
+        </span>
+        <span class="ev-loc">{{ event.location }}</span>
+        <span class="ev-col-center">{{ event.slots_needed }}</span>
+        <span class="ev-col-state">
+          <span class="pill" :class="`status-${event.status}`">{{ statusLabelMap[event.status] ?? event.status }}</span>
+        </span>
+      </button>
+    </div>
+
+    <div v-else class="empty-state">
+      <p class="muted">Nessun evento corrisponde ai filtri selezionati.</p>
+      <button v-if="hasActiveFilters" class="secondary-button" type="button" @click="clearFilters">
+        Azzera filtri
+      </button>
+      <button v-else class="primary-button" type="button" @click="openModal">Nuovo evento</button>
     </div>
 
     <div v-if="isModalOpen" class="modal-backdrop" @click.self="closeModal">
