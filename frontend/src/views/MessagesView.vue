@@ -86,6 +86,16 @@ const formatRecentRecipients = (recipients: string[]) => recipients.join(', ')
 
 const formatRecipient = (recipient: WhatsAppRecipient) => `${recipient.name} (${recipient.phone})`
 
+const formatDateTime = (value: string) =>
+  new Date(value).toLocaleString('it-IT', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
+
 const selectVolunteer = (volunteerId: string) => {
   const volunteer = volunteers.value.find((item) => item.id === volunteerId)
 
@@ -346,7 +356,7 @@ onMounted(() => {
             </div>
             <div>
               <span class="pill">{{ message.status }}</span>
-              <p class="muted">{{ new Date(message.sent_at).toLocaleString('it-IT') }}</p>
+              <p class="muted">{{ formatDateTime(message.sent_at) }}</p>
             </div>
           </li>
         </ul>
