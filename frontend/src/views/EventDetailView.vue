@@ -118,6 +118,11 @@ const invitationStatusOptions: { response: EditableInvitationResponse; label: st
   { response: 'declined', label: 'Non disponibile' },
 ]
 
+const pluralize = (count: number, singular: string, plural: string) => (count === 1 ? singular : plural)
+
+const formatCount = (count: number, singular: string, plural: string) =>
+  `${count} ${pluralize(count, singular, plural)}`
+
 const formatDate = (value: string) =>
   new Date(value).toLocaleDateString('it-IT', {
     weekday: 'long',
@@ -183,7 +188,8 @@ const staffNudge = computed(() => {
   if (rows.value.length === 0) return ''
   if (counts.value.staffed > 0) return ''
   if (counts.value.available > 0) {
-    return `Hai ${counts.value.available} volontario/i disponibile/i. Selezionali e premi “Metti in staff” per poterli contattare.`
+    const volunteerText = formatCount(counts.value.available, 'volontario disponibile', 'volontari disponibili')
+    return `Hai ${volunteerText}. Selezionali e premi “Metti in staff” per poterli contattare.`
   }
   return 'Nessun volontario disponibile per ora. Attendi le risposte agli inviti prima di comporre lo staff.'
 })
@@ -512,10 +518,12 @@ const sendInvitations = async () => {
     await loadMessages()
 
     if (sent === invitationMessages.length) {
-      tableSuccess.value = `${r.data.length} invito/i creato/i · ${sent} messaggio/i WhatsApp inviato/i.`
+      const invitationText = formatCount(r.data.length, 'invito creato', 'inviti creati')
+      const messageText = formatCount(sent, 'messaggio WhatsApp inviato', 'messaggi WhatsApp inviati')
+      tableSuccess.value = `${invitationText} · ${messageText}.`
       closeInvite()
     } else {
-      inviteError.value = `Inviti creati, ma WhatsApp ha inviato ${sent}/${invitationMessages.length} messaggio/i.`
+      inviteError.value = `Inviti creati, ma WhatsApp ha inviato ${sent}/${invitationMessages.length} ${pluralize(sent, 'messaggio', 'messaggi')}.`
     }
   } catch (error) {
     if (axios.isAxiosError(error)) {
@@ -607,7 +615,7 @@ const sendStaffMessage = async () => {
   isSendingMsg.value = false
   void loadMessages()
   if (sent === msgRecipients.value.length) {
-    tableSuccess.value = `Messaggio inviato a ${sent} volontario/i.`
+    tableSuccess.value = `Messaggio inviato a ${formatCount(sent, 'volontario', 'volontari')}.`
     selectedIds.value = new Set()
     closeStaffMessage()
   } else {
@@ -1075,7 +1083,7 @@ onMounted(async () => {
               :disabled="inviteSelectedIds.size === 0 || isSendingInvitations"
               @click="sendInvitations"
             >
-              {{ isSendingInvitations ? 'Invio…' : `Invia ${inviteSelectedIds.size || ''} invito/i` }}
+              {{ isSendingInvitations ? 'Invio…' : inviteSelectedIds.size ? `Invia ${formatCount(inviteSelectedIds.size, 'invito', 'inviti')}` : 'Invia inviti' }}
             </button>
           </div>
         </footer>
