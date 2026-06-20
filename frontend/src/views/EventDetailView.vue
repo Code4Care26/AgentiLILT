@@ -77,6 +77,12 @@ type WhatsAppMessagesResponse = {
   messages: WhatsAppMessageResponse[]
 }
 
+type EmailSendResult = {
+  sent: boolean
+  accepted: string[]
+  error: string | null
+}
+
 const route = useRoute()
 const router = useRouter()
 const eventId = String(route.params.id)
@@ -481,7 +487,9 @@ onBeforeUnmount(() => {
 const isInviteOpen = ref(false)
 const inviteSelectedIds = ref<Set<string>>(new Set())
 const isSendingInvitations = ref(false)
+const isSendingInviteEmails = ref(false)
 const inviteError = ref('')
+const inviteEmailSubject = ref('Invito volontari LILT')
 const isManualAddOpen = ref(false)
 const manualAddSelectedIds = ref<Set<string>>(new Set())
 const manualAddStatus = ref<EditableInvitationResponse>('accepted')
@@ -569,6 +577,12 @@ const resetInviteTemplate = () => {
   inviteTemplate.value = DEFAULT_INVITE_TEMPLATE
 }
 
+const inviteEmailRecipients = computed(() =>
+  [...inviteSelectedIds.value]
+    .map((id) => volunteerById(id))
+    .filter((vol): vol is Volunteer & { email: string } => Boolean(vol?.email)),
+)
+
 const invitedVolunteerIds = computed(() => new Set(invitations.value.map((i) => i.volunteer_id)))
 
 const uninvitedVolunteers = computed(() =>
@@ -587,6 +601,7 @@ const allManualAddSelected = computed(() =>
 
 const openInvite = () => {
   inviteSelectedIds.value = new Set()
+  inviteEmailSubject.value = 'Invito volontari LILT'
   inviteError.value = ''
   isInviteOpen.value = true
 }
@@ -753,12 +768,77 @@ const sendInvitations = async () => {
   }
 }
 
+const sendInvitationsByEmail = async () => {
+  if (inviteSelectedIds.value.size === 0) return
+
+  isSendingInviteEmails.value = true
+  inviteError.value = ''
+  tableSuccess.value = ''
+  let invitationsCreated = false
+
+  try {
+    const r = await client.post<InvitationRead[]>(`/events/${eventId}/invitations`, {
+      volunteer_ids: [...inviteSelectedIds.value],
+    })
+    invitationsCreated = true
+
+    const existing = new Set(invitations.value.map((i) => i.id))
+    r.data.forEach((inv) => {
+      if (!existing.has(inv.id)) invitations.value.unshift(inv)
+    })
+
+    const emailSubject = inviteEmailSubject.value.trim() || 'Invito volontari LILT'
+    const emailPayloads = r.data.flatMap((inv) => {
+      const vol = volunteerById(inv.volunteer_id)
+      if (!vol?.email) return []
+      return [{
+        to: [vol.email],
+        subject: emailSubject,
+        body: fillTemplate(inviteTemplate.value, vol, inv.response_url),
+      }]
+    })
+
+    if (emailPayloads.length === 0) {
+      inviteError.value = 'Inviti creati, ma nessun indirizzo email valido trovato.'
+      return
+    }
+
+    const responses = await Promise.all(emailPayloads.map((payload) =>
+      client.post<EmailSendResult>('/email/send', payload),
+    ))
+    const sent = responses.filter((response) => response.data.sent).length
+
+    if (sent === emailPayloads.length) {
+      const invitationText = formatCount(r.data.length, 'invito creato', 'inviti creati')
+      const emailText = formatCount(sent, 'email inviata', 'email inviate')
+      tableSuccess.value = `${invitationText} · ${emailText}.`
+      closeInvite()
+    } else {
+      inviteError.value = `Inviti creati, ma email inviate ${sent}/${emailPayloads.length}.`
+    }
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      inviteError.value = invitationsCreated
+        ? error.response?.data?.detail ?? 'Inviti creati, ma errore durante l\'invio email'
+        : error.response?.data?.detail ?? 'Errore nell\'invio degli inviti'
+    } else {
+      inviteError.value = invitationsCreated
+        ? 'Inviti creati, ma errore durante l\'invio email'
+        : 'Errore nell\'invio degli inviti'
+    }
+  } finally {
+    isSendingInviteEmails.value = false
+  }
+}
+
 // ── Staff message composer ──────────────────────────────────────────────────────
 
 const isMsgOpen = ref(false)
 const isSendingMsg = ref(false)
+const isSendingMsgEmail = ref(false)
 const msgError = ref('')
 const msgRecipientIds = ref<string[]>([])
+const msgEmailSubject = ref('Comunicazione staff LILT')
 
 const DEFAULT_STAFF_TEMPLATE = `Ciao {nome}! 👋
 
@@ -781,10 +861,15 @@ const msgRecipients = computed(() =>
     .filter((v): v is Volunteer => v !== undefined),
 )
 
+const msgEmailRecipients = computed(() =>
+  msgRecipients.value.filter((vol): vol is Volunteer & { email: string } => Boolean(vol.email)),
+)
+
 const openStaffMessage = (ids?: string[]) => {
   const target = ids && ids.length ? ids : staffedRows.value.map((r) => r.volunteer.id)
   msgRecipientIds.value = target
   staffTemplate.value = DEFAULT_STAFF_TEMPLATE
+  msgEmailSubject.value = 'Comunicazione staff LILT'
   msgError.value = ''
   isMsgOpen.value = true
 }
@@ -838,6 +923,43 @@ const sendStaffMessage = async () => {
     closeStaffMessage()
   } else {
     msgError.value = `Inviati ${sent}/${msgRecipients.value.length}. Riprova per i restanti.`
+  }
+}
+
+const sendStaffEmail = async () => {
+  if (msgEmailRecipients.value.length === 0 || !staffTemplate.value.trim()) {
+    msgError.value = 'Nessun destinatario con email valido.'
+    return
+  }
+
+  isSendingMsgEmail.value = true
+  msgError.value = ''
+
+  const emailSubject = msgEmailSubject.value.trim() || 'Comunicazione staff LILT'
+  const emailPayloads = msgEmailRecipients.value.map((vol) => ({
+    to: [vol.email],
+    subject: emailSubject,
+    body: fillTemplate(staffTemplate.value, vol),
+  }))
+
+  let sent = 0
+  try {
+    const responses = await Promise.all(emailPayloads.map((payload) =>
+      client.post<EmailSendResult>('/email/send', payload),
+    ))
+    sent = responses.filter((response) => response.data.sent).length
+  } catch {
+    sent = 0
+  }
+
+  isSendingMsgEmail.value = false
+
+  if (sent === emailPayloads.length) {
+    tableSuccess.value = `Email inviata a ${formatCount(sent, 'volontario', 'volontari')}.`
+    selectedIds.value = new Set()
+    closeStaffMessage()
+  } else {
+    msgError.value = `Email inviate ${sent}/${emailPayloads.length}. Riprova per i restanti.`
   }
 }
 
@@ -1468,9 +1590,11 @@ onMounted(async () => {
                 <div>
                   <strong>{{ vol.full_name }}</strong>
                   <p class="muted text-sm">{{ vol.phone_e164 }}</p>
+                  <p v-if="vol.email" class="muted text-sm">{{ vol.email }}</p>
                 </div>
                 <div class="header-actions">
                   <span v-if="vol.whatsapp_opt_in" class="pill pill--success text-xs">WA</span>
+                  <span v-if="vol.email" class="pill text-xs">Email</span>
                   <span class="check-mark">{{ inviteSelectedIds.has(vol.id) ? '✓' : '' }}</span>
                 </div>
               </li>
@@ -1483,6 +1607,10 @@ onMounted(async () => {
               <p class="composer-label">Messaggio WhatsApp</p>
               <button class="ghost-button ghost-button--xs" type="button" @click="resetInviteTemplate">↺ Ripristina</button>
             </div>
+            <label class="field">
+              <span>Oggetto email</span>
+              <input v-model="inviteEmailSubject" type="text" placeholder="Oggetto dell'email" />
+            </label>
             <textarea ref="inviteEditor" v-model="inviteTemplate" class="message-editor" rows="12" />
             <div class="var-toolbar">
               <span class="var-toolbar-label">Aggiungi un campo automatico:</span>
@@ -1520,12 +1648,20 @@ onMounted(async () => {
           <div class="foot-actions">
             <button class="ghost-button" type="button" @click="closeInvite">Annulla</button>
             <button
+              class="secondary-button"
+              type="button"
+              :disabled="inviteSelectedIds.size === 0 || inviteEmailRecipients.length === 0 || isSendingInvitations || isSendingInviteEmails"
+              @click="sendInvitationsByEmail"
+            >
+              {{ isSendingInviteEmails ? 'Invio email…' : `Invia email (${inviteEmailRecipients.length})` }}
+            </button>
+            <button
               class="primary-button"
               type="button"
-              :disabled="inviteSelectedIds.size === 0 || isSendingInvitations"
+              :disabled="inviteSelectedIds.size === 0 || isSendingInvitations || isSendingInviteEmails"
               @click="sendInvitations"
             >
-              {{ isSendingInvitations ? 'Invio…' : inviteSelectedIds.size ? `Invia ${formatCount(inviteSelectedIds.size, 'invito', 'inviti')}` : 'Invia inviti' }}
+              {{ isSendingInvitations ? 'Invio…' : inviteSelectedIds.size ? `Invia ${formatCount(inviteSelectedIds.size, 'invito', 'inviti')}` : 'Invia WhatsApp' }}
             </button>
           </div>
         </footer>
@@ -1557,8 +1693,12 @@ onMounted(async () => {
                 <div>
                   <strong>{{ vol.full_name }}</strong>
                   <p class="muted text-sm">{{ vol.phone_e164 }}</p>
+                  <p v-if="vol.email" class="muted text-sm">{{ vol.email }}</p>
                 </div>
-                <span v-if="vol.whatsapp_opt_in" class="pill pill--success text-xs">WA</span>
+                <div>
+                  <span v-if="vol.whatsapp_opt_in" class="pill pill--success text-xs">WA</span>
+                  <span v-if="vol.email" class="pill text-xs">Email</span>
+                </div>
               </li>
             </ul>
           </div>
@@ -1569,6 +1709,10 @@ onMounted(async () => {
               <p class="composer-label">Messaggio WhatsApp</p>
               <button class="ghost-button ghost-button--xs" type="button" @click="resetStaffTemplate">↺ Ripristina</button>
             </div>
+            <label class="field">
+              <span>Oggetto email</span>
+              <input v-model="msgEmailSubject" type="text" placeholder="Oggetto dell'email" />
+            </label>
             <textarea ref="staffEditor" v-model="staffTemplate" class="message-editor" rows="12" />
             <div class="var-toolbar">
               <span class="var-toolbar-label">Aggiungi un campo automatico:</span>
@@ -1606,12 +1750,20 @@ onMounted(async () => {
           <div class="foot-actions">
             <button class="ghost-button" type="button" @click="closeStaffMessage">Annulla</button>
             <button
+              class="secondary-button"
+              type="button"
+              :disabled="msgEmailRecipients.length === 0 || !staffTemplate.trim() || isSendingMsg || isSendingMsgEmail"
+              @click="sendStaffEmail"
+            >
+              {{ isSendingMsgEmail ? 'Invio email…' : `Invia email a ${msgEmailRecipients.length || ''}` }}
+            </button>
+            <button
               class="primary-button"
               type="button"
-              :disabled="msgRecipients.length === 0 || !staffTemplate.trim() || isSendingMsg"
+              :disabled="msgRecipients.length === 0 || !staffTemplate.trim() || isSendingMsg || isSendingMsgEmail"
               @click="sendStaffMessage"
             >
-              {{ isSendingMsg ? 'Invio…' : `Invia a ${msgRecipients.length || ''}` }}
+              {{ isSendingMsg ? 'Invio…' : `Invia WhatsApp a ${msgRecipients.length || ''}` }}
             </button>
           </div>
         </footer>

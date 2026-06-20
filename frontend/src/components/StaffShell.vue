@@ -17,7 +17,7 @@ const navItems = [
   { to: '/volunteers', label: 'Volontari', icon: 'users' },
   { to: '/program', label: 'Programma', icon: 'program' },
   { to: '/reports', label: 'Report ore', icon: 'chart' },
-  { to: '/messages', label: 'WhatsApp', icon: 'message' },
+  { to: '/messages', label: 'Comunicazioni', icon: 'message' },
 ]
 
 const adminItem = { to: '/admin', label: 'Admin' }

@@ -44,6 +44,13 @@ type Volunteer = {
   id: string
   full_name: string
   phone_e164: string
+  email: string | null
+}
+
+type EmailSendResult = {
+  sent: boolean
+  accepted: string[]
+  error: string | null
 }
 
 type EventSummary = {
@@ -64,10 +71,12 @@ const form = reactive({
   selected_recipient_id: '',
   phone: '',
   recipient_name: '',
+  subject: 'Comunicazione LILT',
   message: 'Ciao! Questo e un messaggio WhatsApp di prova inviato dalla dashboard staff LILT.',
 })
 
 const isSubmitting = ref(false)
+const isSendingEmail = ref(false)
 const errorMessage = ref('')
 const successMessage = ref('')
 const messages = ref<TestMessageRecord[]>([])
@@ -81,6 +90,17 @@ const selectedEventVolunteers = computed(() =>
     .map((invitation) => volunteers.value.find((volunteer) => volunteer.id === invitation.volunteer_id))
     .filter((volunteer): volunteer is Volunteer => Boolean(volunteer)),
 )
+
+const selectedEmails = computed(() => {
+  if (form.recipient_type === 'event') {
+    return selectedEventVolunteers.value
+      .map((volunteer) => volunteer.email)
+      .filter((email): email is string => Boolean(email))
+  }
+
+  const volunteer = volunteers.value.find((item) => item.id === form.selected_recipient_id)
+  return volunteer?.email ? [volunteer.email] : []
+})
 
 const formatRecentRecipients = (recipients: string[]) => recipients.join(', ')
 
@@ -270,6 +290,52 @@ const submit = async () => {
   }
 }
 
+const sendEmail = async () => {
+  isSendingEmail.value = true
+  errorMessage.value = ''
+  successMessage.value = ''
+
+  try {
+    const recipients = selectedEmails.value
+
+    if (recipients.length === 0) {
+      errorMessage.value = form.recipient_type === 'event'
+        ? 'Nessun volontario con email associato a questo evento'
+        : 'Il destinatario selezionato non ha un indirizzo email'
+      return
+    }
+
+    const response = await client.post<EmailSendResult>('/email/send', {
+      to: recipients,
+      subject: form.subject,
+      body: form.message,
+    })
+
+    messages.value = [{
+      id: `email-${Date.now()}`,
+      recipients,
+      recipient_name: form.recipient_name || 'Email',
+      message: form.message,
+      status: response.data.sent ? 'email inviata' : 'email fallita',
+      sent_at: new Date().toISOString(),
+    }, ...messages.value]
+
+    if (response.data.sent) {
+      successMessage.value = recipients.length === 1 ? 'Email inviata con successo' : 'Email inviate con successo'
+    } else {
+      errorMessage.value = response.data.error ?? "Errore nell'invio dell'email"
+    }
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      errorMessage.value = error.response?.data?.detail ?? "Errore nell'invio dell'email"
+    } else {
+      errorMessage.value = "Errore nell'invio dell'email"
+    }
+  } finally {
+    isSendingEmail.value = false
+  }
+}
+
 onMounted(() => {
   void loadVolunteers()
   void loadEvents()
@@ -278,7 +344,7 @@ onMounted(() => {
 
 <template>
   <StaffShell
-    title="Comunicazioni WhatsApp"
+    title="Comunicazioni WhatsApp e Email"
     subtitle="Testa l'invio di un messaggio personalizzato verso un numero volontario in mock locale."
   >
     <div class="two-column">
@@ -327,6 +393,11 @@ onMounted(() => {
           </div>
 
           <label class="field">
+            <span>Oggetto email</span>
+            <input v-model="form.subject" type="text" placeholder="Oggetto dell'email" />
+          </label>
+
+          <label class="field">
             <span>Testo del messaggio</span>
             <textarea v-model="form.message" placeholder="Scrivi il testo del messaggio" required />
           </label>
@@ -335,9 +406,19 @@ onMounted(() => {
           <p v-if="successMessage" class="pill">{{ successMessage }}</p>
           <p v-if="errorMessage" class="error-text">{{ errorMessage }}</p>
 
-          <button class="primary-button" type="submit" :disabled="isSubmitting">
-            {{ isSubmitting ? 'Invio in corso...' : 'Invia messaggio' }}
-          </button>
+          <div class="button-row">
+            <button class="primary-button" type="submit" :disabled="isSubmitting || isSendingEmail">
+              {{ isSubmitting ? 'Invio in corso...' : 'Invia messaggio WhatsApp' }}
+            </button>
+            <button
+              class="secondary-button"
+              type="button"
+              :disabled="isSubmitting || isSendingEmail"
+              @click="sendEmail"
+            >
+              {{ isSendingEmail ? 'Invio email...' : 'Invia email' }}
+            </button>
+          </div>
         </form>
       </section>
 
@@ -364,3 +445,15 @@ onMounted(() => {
     </div>
   </StaffShell>
 </template>
+
+<style scoped>
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.button-row > button {
+  flex: 1 1 auto;
+}
+</style>
