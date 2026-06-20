@@ -16,6 +16,15 @@ class EventCreate(BaseModel):
     status: EventStatus = EventStatus.draft
 
 
+class EventUpdate(BaseModel):
+    title: str = Field(min_length=3, max_length=255)
+    description: str | None = None
+    location: str = Field(min_length=2, max_length=255)
+    starts_at: datetime
+    ends_at: datetime
+    slots_needed: int = Field(ge=1, le=500, default=1)
+
+
 class EventStatusUpdate(BaseModel):
     status: EventStatus
 

@@ -11,7 +11,7 @@ from app.models.event import Event, EventStatus
 from app.models.invitation import Invitation, InvitationResponse
 from app.models.message_log import MessageLog
 from app.models.staff_user import StaffUser
-from app.schemas.event import EventCreate, EventRead, EventStatusUpdate
+from app.schemas.event import EventCreate, EventRead, EventStatusUpdate, EventUpdate
 from app.schemas.event_final_volunteer import (
     EventFinalVolunteerRead,
     EventFinalVolunteerUpdate,
@@ -101,6 +101,42 @@ def get_event(
     parsed_event_id = _parse_event_id(event_id)
     _complete_past_open_events(db)
     event = _get_event_or_404(db, parsed_event_id)
+    return EventRead.model_validate(event)
+
+
+@router.patch("/{event_id}", response_model=EventRead)
+def update_event(
+    event_id: str,
+    payload: EventUpdate,
+    db: Session = Depends(get_db),
+    _: StaffUser = Depends(get_current_staff),
+) -> EventRead:
+    parsed_event_id = _parse_event_id(event_id)
+    _complete_past_open_events(db)
+    event = _get_event_or_404(db, parsed_event_id)
+
+    if event.status != EventStatus.draft:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only draft events can be edited.",
+        )
+
+    if payload.ends_at <= payload.starts_at:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Event end time must be after start time.",
+        )
+
+    event.title = payload.title
+    event.description = payload.description
+    event.location = payload.location
+    event.starts_at = payload.starts_at
+    event.ends_at = payload.ends_at
+    event.slots_needed = payload.slots_needed
+
+    db.add(event)
+    db.commit()
+    db.refresh(event)
     return EventRead.model_validate(event)
 
 
