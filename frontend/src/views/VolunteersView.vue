@@ -426,6 +426,27 @@ const triggerFilePicker = () => {
   fileInput.value?.click()
 }
 
+const exportVolunteers = () => {
+  const rows = volunteers.value.map((v) => ({
+    'Nome e cognome': v.full_name,
+    'Telefono': v.phone_e164,
+    'Email': v.email ?? '',
+    'WhatsApp opt-in': v.whatsapp_opt_in ? 'Si' : 'No',
+    'Numero eventi': v.assignment_count,
+    'Ore volontariato': v.volunteered_hours,
+    'Ultimo evento': v.last_event_title ?? '',
+    'Data ultimo evento': v.last_event_at ? new Date(v.last_event_at).toLocaleDateString('it-IT') : '',
+    'Aggiunto il': new Date(v.created_at).toLocaleDateString('it-IT'),
+  }))
+
+  const worksheet = XLSX.utils.json_to_sheet(rows)
+  const workbook = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(workbook, worksheet, 'Volontari')
+
+  const date = new Date().toISOString().slice(0, 10)
+  XLSX.writeFile(workbook, `volontari_lilt_${date}.xlsx`)
+}
+
 const onFileSelected = async (event: Event) => {
   const target = event.target as HTMLInputElement
   const file = target.files?.[0]
@@ -696,6 +717,9 @@ onMounted(() => {
             </button>
             <button type="button" class="import-button" @click="triggerFilePicker">
               Importa file
+            </button>
+            <button type="button" class="secondary-button" :disabled="volunteers.length === 0" @click="exportVolunteers">
+              Esporta .xlsx
             </button>
           </div>
         </div>
