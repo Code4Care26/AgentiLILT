@@ -570,6 +570,11 @@ const uninvitedVolunteers = computed(() =>
   volunteers.value.filter((v) => !invitedVolunteerIds.value.has(v.id)),
 )
 
+const allUninvitedSelected = computed(() =>
+  uninvitedVolunteers.value.length > 0
+  && uninvitedVolunteers.value.every((vol) => inviteSelectedIds.value.has(vol.id)),
+)
+
 const openInvite = () => {
   inviteSelectedIds.value = new Set()
   inviteError.value = ''
@@ -585,6 +590,20 @@ const toggleInvite = (id: string) => {
   if (next.has(id)) next.delete(id)
   else next.add(id)
   inviteSelectedIds.value = next
+}
+
+const toggleSelectAllInvites = () => {
+  if (allUninvitedSelected.value) {
+    inviteSelectedIds.value = new Set()
+    return
+  }
+  inviteSelectedIds.value = new Set(uninvitedVolunteers.value.map((vol) => vol.id))
+}
+
+const inviteAllWithOneClick = async () => {
+  if (isSendingInvitations.value || uninvitedVolunteers.value.length === 0) return
+  inviteSelectedIds.value = new Set(uninvitedVolunteers.value.map((vol) => vol.id))
+  await sendInvitations()
 }
 
 const sendInvitations = async () => {
@@ -1234,7 +1253,26 @@ onMounted(async () => {
         <div class="compose-modal">
           <!-- Left: recipient picker -->
           <div class="compose-picker">
-            <p class="composer-label">Destinatari</p>
+            <div class="composer-head">
+              <p class="composer-label">Destinatari</p>
+              <button
+                v-if="uninvitedVolunteers.length > 0"
+                class="ghost-button ghost-button--xs"
+                type="button"
+                @click="toggleSelectAllInvites"
+              >
+                {{ allUninvitedSelected ? 'Deseleziona tutti' : 'Seleziona tutti' }}
+              </button>
+              <button
+                v-if="uninvitedVolunteers.length > 0"
+                class="primary-button ghost-button--xs"
+                type="button"
+                :disabled="isSendingInvitations"
+                @click="inviteAllWithOneClick"
+              >
+                Invita tutti ora
+              </button>
+            </div>
             <p v-if="isLoadingVolunteers" class="muted muted-line">Caricamento…</p>
             <p v-else-if="uninvitedVolunteers.length === 0" class="muted muted-line">
               Tutti i volontari sono già stati invitati.
