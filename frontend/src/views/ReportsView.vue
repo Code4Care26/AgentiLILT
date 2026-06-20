@@ -118,8 +118,8 @@ const selectedVolunteerHours = computed(
 
 const formatDate = (value: string): string =>
   new Date(value).toLocaleDateString('it-IT', {
-    day: 'numeric',
-    month: 'short',
+    day: '2-digit',
+    month: '2-digit',
     year: 'numeric',
   })
 
@@ -127,6 +127,7 @@ const formatTime = (value: string): string =>
   new Date(value).toLocaleTimeString('it-IT', {
     hour: '2-digit',
     minute: '2-digit',
+    hour12: false,
   })
 
 const formatHours = (value: number): string => {

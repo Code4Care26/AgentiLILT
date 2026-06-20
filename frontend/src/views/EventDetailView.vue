@@ -126,21 +126,22 @@ const formatCount = (count: number, singular: string, plural: string) =>
 
 const formatDate = (value: string) =>
   new Date(value).toLocaleDateString('it-IT', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
+    day: '2-digit',
+    month: '2-digit',
     year: 'numeric',
   })
 
 const formatTime = (value: string) =>
-  new Date(value).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })
+  new Date(value).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', hour12: false })
 
 const formatDateTime = (value: string) =>
   new Date(value).toLocaleString('it-IT', {
-    day: 'numeric',
-    month: 'short',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
+    hour12: false,
   })
 
 const typeLabelMap: Record<string, string> = {
@@ -456,9 +457,7 @@ const insertVariable = (target: 'invite' | 'staff', token: string) => {
 
 const fillTemplate = (tpl: string, vol: Volunteer, link = '') => {
   if (!event.value) return tpl
-  const date = new Date(event.value.starts_at).toLocaleDateString('it-IT', {
-    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
-  })
+  const date = formatDate(event.value.starts_at)
   const startTime = formatTime(event.value.starts_at)
   const endTime = formatTime(event.value.ends_at)
   return tpl
@@ -727,10 +726,12 @@ const kindLabelMap: Record<string, string> = {
 
 const formatDateTimeFull = (value: string) =>
   new Date(value).toLocaleString('it-IT', {
-    day: 'numeric',
-    month: 'short',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
+    hour12: false,
   })
 
 const formatPhoneList = (phones: string[] | null) => phones?.join(', ') ?? ''

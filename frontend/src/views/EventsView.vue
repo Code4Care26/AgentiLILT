@@ -139,8 +139,8 @@ const clearFilters = () => {
 
 const formatDate = (value: string) =>
   new Date(value).toLocaleDateString('it-IT', {
-    day: 'numeric',
-    month: 'long',
+    day: '2-digit',
+    month: '2-digit',
     year: 'numeric',
   })
 
@@ -148,6 +148,7 @@ const formatTime = (value: string) =>
   new Date(value).toLocaleTimeString('it-IT', {
     hour: '2-digit',
     minute: '2-digit',
+    hour12: false,
   })
 
 const formatDuration = (hours: number) => {
@@ -407,13 +408,13 @@ onMounted(() => {
 
           <div class="meta-row">
             <label class="meta-field">
-              <input v-model="form.date" type="date" required />
+              <input v-model="form.date" type="date" lang="it-IT" required />
             </label>
             <label class="meta-field">
-              <input v-model="form.start_time" type="time" required />
+              <input v-model="form.start_time" type="time" lang="it-IT" step="60" required />
             </label>
             <label class="meta-field">
-              <input v-model="form.end_time" type="time" required />
+              <input v-model="form.end_time" type="time" lang="it-IT" step="60" required />
             </label>
             <label class="meta-field meta-field--grow">
               <input v-model="form.location" type="text" placeholder="Luogo" required />
