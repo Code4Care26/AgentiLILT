@@ -25,7 +25,6 @@ class VolunteerImportItem(BaseModel):
     whatsapp_opt_in: bool = True
 
 
-
 class VolunteerImportRequest(BaseModel):
     volunteers: list[VolunteerImportItem] = Field(min_length=1, max_length=5000)
 
@@ -66,6 +65,7 @@ class VolunteerGroupSummary(BaseModel):
     starts_at: datetime
     ends_at: datetime
     status: str
+    participation_status: str | None = None
     slots_needed: int
     selected_count: int
     is_assignable: bool = True

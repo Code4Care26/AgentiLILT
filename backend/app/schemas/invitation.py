@@ -38,3 +38,7 @@ class PublicInvitationRead(BaseModel):
 class InvitationReplyRequest(BaseModel):
     response: InvitationResponse
     note: str | None = Field(default=None, max_length=2000)
+
+
+class InvitationStatusUpdate(BaseModel):
+    response: InvitationResponse

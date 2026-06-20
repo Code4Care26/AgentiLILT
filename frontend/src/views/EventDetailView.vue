@@ -40,6 +40,9 @@ type InvitationRead = {
   response_url: string
 }
 
+type InvitationResponse = InvitationRead['response']
+type EditableInvitationResponse = Extract<InvitationResponse, 'accepted' | 'declined'>
+
 type FinalVolunteer = {
   id: string
   event_id: string
@@ -66,6 +69,14 @@ type MessageLog = {
   created_at: string
 }
 
+type WhatsAppMessageResponse = {
+  received: boolean
+}
+
+type WhatsAppMessagesResponse = {
+  messages: WhatsAppMessageResponse[]
+}
+
 const route = useRoute()
 const router = useRouter()
 const eventId = String(route.params.id)
@@ -80,6 +91,8 @@ const isLoadingEvent = ref(false)
 const isLoadingInvitations = ref(false)
 const isLoadingVolunteers = ref(false)
 const isStaffing = ref(false)
+const updatingInvitationId = ref<string | null>(null)
+const openInvitationMenuId = ref<string | null>(null)
 
 const eventError = ref('')
 const tableError = ref('')
@@ -95,10 +108,20 @@ const statusLabelMap: Record<string, string> = {
 
 const stateMeta: Record<VolunteerState, { label: string; pill: string }> = {
   invited: { label: 'Invitato', pill: '' },
-  available: { label: 'Disponibile', pill: 'pill--success' },
+  available: { label: 'Disponibile', pill: 'pill--available' },
   unavailable: { label: 'Non disponibile', pill: 'pill--danger' },
-  staffed: { label: 'In staff', pill: 'pill--accent' },
+  staffed: { label: 'In staff', pill: 'pill--staffed' },
 }
+
+const invitationStatusOptions: { response: EditableInvitationResponse; label: string }[] = [
+  { response: 'accepted', label: 'Disponibile' },
+  { response: 'declined', label: 'Non disponibile' },
+]
+
+const pluralize = (count: number, singular: string, plural: string) => (count === 1 ? singular : plural)
+
+const formatCount = (count: number, singular: string, plural: string) =>
+  `${count} ${pluralize(count, singular, plural)}`
 
 const formatDate = (value: string) =>
   new Date(value).toLocaleDateString('it-IT', {
@@ -165,7 +188,8 @@ const staffNudge = computed(() => {
   if (rows.value.length === 0) return ''
   if (counts.value.staffed > 0) return ''
   if (counts.value.available > 0) {
-    return `Hai ${counts.value.available} volontario/i disponibile/i. Selezionali e premi “Metti in staff” per poterli contattare.`
+    const volunteerText = formatCount(counts.value.available, 'volontario disponibile', 'volontari disponibili')
+    return `Hai ${volunteerText}. Selezionali e premi “Metti in staff” per poterli contattare.`
   }
   return 'Nessun volontario disponibile per ora. Attendi le risposte agli inviti prima di comporre lo staff.'
 })
@@ -249,6 +273,56 @@ const unstaffSelected = async () => {
   if (ok) tableSuccess.value = 'Volontari rimossi dallo staff.'
 }
 
+const invitationStatusOptionsFor = (row: VolunteerRow) =>
+  invitationStatusOptions.filter((option) => option.response !== row.invitation.response)
+
+const toggleInvitationMenu = (invitationId: string) => {
+  openInvitationMenuId.value = openInvitationMenuId.value === invitationId ? null : invitationId
+}
+
+const closeInvitationMenu = () => {
+  openInvitationMenuId.value = null
+}
+
+const updateInvitationStatus = async (row: VolunteerRow, response: EditableInvitationResponse) => {
+  if (row.invitation.response === response || updatingInvitationId.value) return
+
+  updatingInvitationId.value = row.invitation.id
+  tableError.value = ''
+  tableSuccess.value = ''
+
+  try {
+    const result = await client.patch<InvitationRead>(`/events/${eventId}/invitations/${row.invitation.id}`, {
+      response,
+    })
+    invitations.value = invitations.value.map((invitation) => (
+      invitation.id === row.invitation.id ? result.data : invitation
+    ))
+
+    if (response === 'declined') {
+      const nextStaff = new Set(finalVolunteerIds.value)
+      nextStaff.delete(row.volunteer.id)
+      finalVolunteerIds.value = nextStaff
+      const nextSelected = new Set(selectedIds.value)
+      nextSelected.delete(row.volunteer.id)
+      selectedIds.value = nextSelected
+    }
+
+    tableSuccess.value = response === 'accepted'
+      ? 'Candidatura segnata come disponibile.'
+      : 'Candidatura segnata come non disponibile.'
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      tableError.value = error.response?.data?.detail ?? 'Errore aggiornamento stato candidatura'
+    } else {
+      tableError.value = 'Errore aggiornamento stato candidatura'
+    }
+  } finally {
+    updatingInvitationId.value = null
+    closeInvitationMenu()
+  }
+}
+
 const colors = ['#5e5ce6', '#3fa66a', '#d64545', '#ffb020', '#7c6df2', '#17a2b8', '#ff6bcb', '#00c2ff']
 
 const fireConfettiCannon = (originX: number) => {
@@ -285,6 +359,7 @@ const triggerConfetti = () => {
 }
 
 onBeforeUnmount(() => {
+  window.removeEventListener('click', closeInvitationMenu)
   confetti.reset()
 })
 
@@ -304,8 +379,7 @@ Ti invitiamo come volontario LILT all'evento:
 🕐 {orario}
 📌 {luogo}
 
-Confermi la tua disponibilità? Rispondi qui:
-{link}
+Conferma al responsabile dell'evento.
 
 Grazie! — Staff LILT`
 
@@ -321,7 +395,6 @@ const INVITE_VARIABLES: Variable[] = [
   { token: '{data}', label: 'Data', hint: 'Data dell\'evento' },
   { token: '{orario}', label: 'Orario', hint: 'Orario di inizio e fine' },
   { token: '{luogo}', label: 'Luogo', hint: 'Sede dell\'evento' },
-  { token: '{link}', label: 'Link conferma', hint: 'Link personale di risposta' },
 ]
 
 const STAFF_VARIABLES: Variable[] = [
@@ -407,10 +480,13 @@ const sendInvitations = async () => {
   if (inviteSelectedIds.value.size === 0) return
   isSendingInvitations.value = true
   inviteError.value = ''
+  tableSuccess.value = ''
+  let invitationsCreated = false
   try {
     const r = await client.post<InvitationRead[]>(`/events/${eventId}/invitations`, {
       volunteer_ids: [...inviteSelectedIds.value],
     })
+    invitationsCreated = true
     const existing = new Set(invitations.value.map((i) => i.id))
     r.data.forEach((inv) => {
       if (!existing.has(inv.id)) invitations.value.unshift(inv)
@@ -427,29 +503,37 @@ const sendInvitations = async () => {
       }]
     })
 
-    let sent = 0
-    if (invitationMessages.length > 0) {
-      try {
-        const response = await client.post('/whatsapp/messages', {
-          event_id: eventId,
-          event_name: event.value?.title ?? null,
-          kind: 'invitation',
-          messages: invitationMessages,
-        })
-        sent = response.data.messages.filter((message: { received: boolean }) => message.received).length
-      } catch {
-        sent = 0
-      }
+    if (invitationMessages.length === 0) {
+      inviteError.value = 'Inviti creati, ma nessun numero WhatsApp valido trovato.'
+      return
     }
 
-    void loadMessages()
-    tableSuccess.value = `${r.data.length} invito/i creato/i · ${sent} messaggio/i WhatsApp inviato/i.`
-    closeInvite()
+    const response = await client.post<WhatsAppMessagesResponse>('/whatsapp/messages', {
+      event_id: eventId,
+      event_name: event.value?.title ?? null,
+      kind: 'invitation',
+      messages: invitationMessages,
+    })
+    const sent = response.data.messages.filter((message) => message.received).length
+    await loadMessages()
+
+    if (sent === invitationMessages.length) {
+      const invitationText = formatCount(r.data.length, 'invito creato', 'inviti creati')
+      const messageText = formatCount(sent, 'messaggio WhatsApp inviato', 'messaggi WhatsApp inviati')
+      tableSuccess.value = `${invitationText} · ${messageText}.`
+      closeInvite()
+    } else {
+      inviteError.value = `Inviti creati, ma WhatsApp ha inviato ${sent}/${invitationMessages.length} ${pluralize(sent, 'messaggio', 'messaggi')}.`
+    }
   } catch (error) {
     if (axios.isAxiosError(error)) {
-      inviteError.value = error.response?.data?.detail ?? 'Errore nell\'invio degli inviti'
+      inviteError.value = invitationsCreated
+        ? error.response?.data?.detail ?? 'Inviti creati, ma errore durante l\'invio WhatsApp'
+        : error.response?.data?.detail ?? 'Errore nell\'invio degli inviti'
     } else {
-      inviteError.value = 'Errore nell\'invio degli inviti'
+      inviteError.value = invitationsCreated
+        ? 'Inviti creati, ma errore durante l\'invio WhatsApp'
+        : 'Errore nell\'invio degli inviti'
     }
   } finally {
     isSendingInvitations.value = false
@@ -518,20 +602,20 @@ const sendStaffMessage = async () => {
   }))
   let sent = 0
   try {
-    const response = await client.post('/whatsapp/messages', {
+    const response = await client.post<WhatsAppMessagesResponse>('/whatsapp/messages', {
       event_id: eventId,
       event_name: event.value?.title ?? null,
       kind: 'staff',
       messages: staffMessages,
     })
-    sent = response.data.messages.filter((message: { received: boolean }) => message.received).length
+    sent = response.data.messages.filter((message) => message.received).length
   } catch {
     sent = 0
   }
   isSendingMsg.value = false
   void loadMessages()
   if (sent === msgRecipients.value.length) {
-    tableSuccess.value = `Messaggio inviato a ${sent} volontario/i.`
+    tableSuccess.value = `Messaggio inviato a ${formatCount(sent, 'volontario', 'volontari')}.`
     selectedIds.value = new Set()
     closeStaffMessage()
   } else {
@@ -623,6 +707,7 @@ const formatDateTimeFull = (value: string) =>
 const formatPhoneList = (phones: string[] | null) => phones?.join(', ') ?? ''
 
 onMounted(async () => {
+  window.addEventListener('click', closeInvitationMenu)
   await Promise.all([
     loadEvent(),
     loadInvitations(),
@@ -685,15 +770,15 @@ onMounted(async () => {
     <div v-if="event" class="detail-layout">
       <!-- Main column: volunteers table -->
       <div class="detail-main">
-        <section class="surface-panel">
+        <section class="surface-panel volunteer-panel">
           <div class="panel-header">
             <div class="title-with-stats">
               <span class="section-title">Volontari</span>
               <div class="stat-chips">
                 <span class="pill">{{ counts.invited }} invitati</span>
-                <span class="pill pill--success">{{ counts.available }} disponibili</span>
+                <span class="pill pill--available">{{ counts.available }} disponibili</span>
                 <span class="pill pill--danger">{{ counts.unavailable }} non disp.</span>
-                <span class="pill pill--accent">{{ counts.staffed }} in staff</span>
+                <span class="pill pill--staffed">{{ counts.staffed }} in staff</span>
               </div>
             </div>
           </div>
@@ -730,7 +815,10 @@ onMounted(async () => {
               v-for="row in rows"
               :key="row.volunteer.id"
               class="vol-trow"
-              :class="{ selected: selectedIds.has(row.volunteer.id) }"
+              :class="{
+                selected: selectedIds.has(row.volunteer.id),
+                'menu-open': openInvitationMenuId === row.invitation.id,
+              }"
             >
               <span class="vol-check">
                 <input
@@ -747,7 +835,38 @@ onMounted(async () => {
                 </span>
               </div>
               <div class="vol-col-state">
-                <span :class="['pill', stateMeta[row.state].pill]">{{ stateMeta[row.state].label }}</span>
+                <div class="invitation-state-control" @click.stop>
+                  <span :class="['pill', stateMeta[row.state].pill]">{{ stateMeta[row.state].label }}</span>
+                  <button
+                    v-if="row.state !== 'staffed'"
+                    class="state-menu-button"
+                    type="button"
+                    aria-label="Cambia stato candidatura"
+                    :aria-expanded="openInvitationMenuId === row.invitation.id"
+                    :disabled="updatingInvitationId === row.invitation.id"
+                    @click.stop.prevent="toggleInvitationMenu(row.invitation.id)"
+                  >
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                      <path d="M4 6l4 4 4-4" />
+                    </svg>
+                  </button>
+                  <div
+                    v-if="row.state !== 'staffed' && openInvitationMenuId === row.invitation.id"
+                    class="state-menu"
+                    role="menu"
+                  >
+                    <button
+                      v-for="option in invitationStatusOptionsFor(row)"
+                      :key="option.response"
+                      type="button"
+                      role="menuitem"
+                      :disabled="updatingInvitationId === row.invitation.id"
+                      @click.stop.prevent="updateInvitationStatus(row, option.response)"
+                    >
+                      {{ option.label }}
+                    </button>
+                  </div>
+                </div>
               </div>
             </label>
           </div>
@@ -845,7 +964,7 @@ onMounted(async () => {
         <div class="rail-group">
           <span class="rail-label">Candidature</span>
           <div class="rail-row">
-            <span class="rail-dot rail-dot--success" aria-hidden="true" />
+            <span class="rail-dot rail-dot--available" aria-hidden="true" />
             <span class="rail-value">Adesioni</span>
             <span class="rail-count">{{ counts.available + counts.staffed }}</span>
           </div>
@@ -964,7 +1083,7 @@ onMounted(async () => {
               :disabled="inviteSelectedIds.size === 0 || isSendingInvitations"
               @click="sendInvitations"
             >
-              {{ isSendingInvitations ? 'Invio…' : `Invia ${inviteSelectedIds.size || ''} invito/i` }}
+              {{ isSendingInvitations ? 'Invio…' : inviteSelectedIds.size ? `Invia ${formatCount(inviteSelectedIds.size, 'invito', 'inviti')}` : 'Invia inviti' }}
             </button>
           </div>
         </footer>
@@ -1094,3 +1213,122 @@ onMounted(async () => {
     </transition>
   </StaffShell>
 </template>
+
+<style scoped>
+.pill--available {
+  background: rgba(255, 176, 32, 0.14);
+  color: #9a6300;
+  border-color: rgba(255, 176, 32, 0.34);
+}
+
+.pill--staffed {
+  background: rgba(63, 166, 106, 0.1);
+  color: #2d7a4f;
+  border-color: rgba(63, 166, 106, 0.25);
+}
+
+.rail-dot--available {
+  background: #ffb020;
+}
+
+.volunteer-panel {
+  overflow: visible;
+  position: relative;
+  z-index: 5;
+}
+
+.vol-trow {
+  position: relative;
+}
+
+.vol-trow.menu-open {
+  z-index: 30;
+}
+
+.vol-table--flush {
+  overflow: visible;
+}
+
+.vol-col-state {
+  overflow: visible;
+}
+
+.invitation-state-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.state-menu-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid rgba(214, 69, 69, 0.25);
+  border-radius: 999px;
+  background: rgba(214, 69, 69, 0.08);
+  color: #c0392b;
+  cursor: pointer;
+}
+
+.state-menu-button:hover:not(:disabled),
+.state-menu-button[aria-expanded='true'] {
+  background: rgba(214, 69, 69, 0.14);
+  border-color: rgba(214, 69, 69, 0.38);
+}
+
+.state-menu-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.state-menu-button svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.state-menu {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  right: 0;
+  z-index: 1000;
+  min-width: 170px;
+  padding: 0.25rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  box-shadow: var(--shadow-pop);
+}
+
+.state-menu button {
+  display: flex;
+  width: 100%;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  padding: 0.45rem 0.55rem;
+  text-align: left;
+  font: inherit;
+  font-size: 0.84rem;
+}
+
+.state-menu button:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+@media (max-width: 720px) {
+  .state-menu {
+    left: 0;
+    right: auto;
+  }
+}
+</style>

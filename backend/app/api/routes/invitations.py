@@ -16,6 +16,7 @@ from app.schemas.invitation import (
     InvitationCreate,
     InvitationRead,
     InvitationReplyRequest,
+    InvitationStatusUpdate,
     PublicInvitationRead,
 )
 from app.services.invitation_tokens import invitation_token_service
@@ -52,11 +53,15 @@ def create_invitations(
     try:
         parsed_event_id = uuid.UUID(event_id)
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid event id") from exc
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid event id"
+        ) from exc
 
     event = db.get(Event, parsed_event_id)
     if not event:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Event not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Event not found"
+        )
 
     expiry_hours = payload.expires_in_hours or settings.invitation_token_ttl_hours
     expires_at = datetime.now(UTC) + timedelta(hours=expiry_hours)
@@ -111,11 +116,15 @@ def list_event_invitations(
     try:
         parsed_event_id = uuid.UUID(event_id)
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid event id") from exc
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid event id"
+        ) from exc
 
     event = db.get(Event, parsed_event_id)
     if not event:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Event not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Event not found"
+        )
 
     invitations = db.scalars(
         select(Invitation)
@@ -125,12 +134,64 @@ def list_event_invitations(
     return [_build_invitation_read(invitation) for invitation in invitations]
 
 
+@router.patch(
+    "/events/{event_id}/invitations/{invitation_id}", response_model=InvitationRead
+)
+def update_invitation_status(
+    event_id: str,
+    invitation_id: str,
+    payload: InvitationStatusUpdate,
+    db: Session = Depends(get_db),
+    _: StaffUser = Depends(get_current_staff),
+) -> InvitationRead:
+    if payload.response not in {
+        InvitationResponse.accepted,
+        InvitationResponse.declined,
+    }:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Only accepted or declined responses are allowed.",
+        )
+
+    try:
+        parsed_event_id = uuid.UUID(event_id)
+        parsed_invitation_id = uuid.UUID(invitation_id)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid id"
+        ) from exc
+
+    invitation = db.scalar(
+        select(Invitation).where(
+            Invitation.id == parsed_invitation_id,
+            Invitation.event_id == parsed_event_id,
+        )
+    )
+    if not invitation:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Invitation not found"
+        )
+
+    invitation.response = payload.response
+    invitation.responded_at = datetime.now(UTC)
+    if payload.response == InvitationResponse.declined:
+        invitation.is_staffed = False
+
+    db.add(invitation)
+    db.commit()
+    db.refresh(invitation)
+    return _build_invitation_read(invitation)
+
+
 def _read_public_invitation(db: Session, token: str) -> Invitation:
     payload = invitation_token_service.verify(token)
     try:
         invitation_id = uuid.UUID(payload["invitation_id"])
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid invitation token payload") from exc
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid invitation token payload",
+        ) from exc
 
     invitation = db.scalar(
         select(Invitation)
@@ -138,18 +199,26 @@ def _read_public_invitation(db: Session, token: str) -> Invitation:
         .options(joinedload(Invitation.event), joinedload(Invitation.volunteer))
     )
     if not invitation or invitation.token_nonce != payload["nonce"]:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invitation not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Invitation not found"
+        )
     if invitation.expires_at <= datetime.now(UTC):
-        raise HTTPException(status_code=status.HTTP_410_GONE, detail="Invitation expired")
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE, detail="Invitation expired"
+        )
     return invitation
 
 
 @router.get("/public/invitations/{token}", response_model=PublicInvitationRead)
-def get_public_invitation(token: str, db: Session = Depends(get_db)) -> PublicInvitationRead:
+def get_public_invitation(
+    token: str, db: Session = Depends(get_db)
+) -> PublicInvitationRead:
     try:
         invitation = _read_public_invitation(db, token)
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
 
     return PublicInvitationRead(
         invitation_id=str(invitation.id),
@@ -170,7 +239,10 @@ def reply_to_invitation(
     payload: InvitationReplyRequest,
     db: Session = Depends(get_db),
 ) -> PublicInvitationRead:
-    if payload.response not in {InvitationResponse.accepted, InvitationResponse.declined}:
+    if payload.response not in {
+        InvitationResponse.accepted,
+        InvitationResponse.declined,
+    }:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Only accepted or declined responses are allowed.",
@@ -179,7 +251,9 @@ def reply_to_invitation(
     try:
         invitation = _read_public_invitation(db, token)
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
 
     invitation.response = payload.response
     invitation.note = payload.note
