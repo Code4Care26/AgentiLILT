@@ -482,6 +482,11 @@ const isInviteOpen = ref(false)
 const inviteSelectedIds = ref<Set<string>>(new Set())
 const isSendingInvitations = ref(false)
 const inviteError = ref('')
+const isManualAddOpen = ref(false)
+const manualAddSelectedIds = ref<Set<string>>(new Set())
+const manualAddStatus = ref<EditableInvitationResponse>('accepted')
+const isAddingManualVolunteers = ref(false)
+const manualAddError = ref('')
 
 const DEFAULT_INVITE_TEMPLATE = `Ciao {nome}! 👋
 
@@ -575,6 +580,11 @@ const allUninvitedSelected = computed(() =>
   && uninvitedVolunteers.value.every((vol) => inviteSelectedIds.value.has(vol.id)),
 )
 
+const allManualAddSelected = computed(() =>
+  uninvitedVolunteers.value.length > 0
+  && uninvitedVolunteers.value.every((vol) => manualAddSelectedIds.value.has(vol.id)),
+)
+
 const openInvite = () => {
   inviteSelectedIds.value = new Set()
   inviteError.value = ''
@@ -585,11 +595,29 @@ const closeInvite = () => {
   isInviteOpen.value = false
 }
 
+const openManualAdd = () => {
+  manualAddSelectedIds.value = new Set()
+  manualAddStatus.value = 'accepted'
+  manualAddError.value = ''
+  isManualAddOpen.value = true
+}
+
+const closeManualAdd = () => {
+  isManualAddOpen.value = false
+}
+
 const toggleInvite = (id: string) => {
   const next = new Set(inviteSelectedIds.value)
   if (next.has(id)) next.delete(id)
   else next.add(id)
   inviteSelectedIds.value = next
+}
+
+const toggleManualAdd = (id: string) => {
+  const next = new Set(manualAddSelectedIds.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  manualAddSelectedIds.value = next
 }
 
 const toggleSelectAllInvites = () => {
@@ -598,6 +626,56 @@ const toggleSelectAllInvites = () => {
     return
   }
   inviteSelectedIds.value = new Set(uninvitedVolunteers.value.map((vol) => vol.id))
+}
+
+const toggleSelectAllManualAdd = () => {
+  if (allManualAddSelected.value) {
+    manualAddSelectedIds.value = new Set()
+    return
+  }
+  manualAddSelectedIds.value = new Set(uninvitedVolunteers.value.map((vol) => vol.id))
+}
+
+const addManualVolunteers = async () => {
+  if (manualAddSelectedIds.value.size === 0 || isAddingManualVolunteers.value) return
+  isAddingManualVolunteers.value = true
+  manualAddError.value = ''
+  tableSuccess.value = ''
+
+  try {
+    const createdResponse = await client.post<InvitationRead[]>(`/events/${eventId}/invitations`, {
+      volunteer_ids: [...manualAddSelectedIds.value],
+    })
+    const updatedResponses = await Promise.all(createdResponse.data.map((invitation) =>
+      client.patch<InvitationRead>(`/events/${eventId}/invitations/${invitation.id}`, {
+        response: manualAddStatus.value,
+      }),
+    ))
+    const updatedInvitations = updatedResponses.map((response) => response.data)
+    const updatedIds = new Set(updatedInvitations.map((invitation) => invitation.id))
+    invitations.value = [
+      ...updatedInvitations,
+      ...invitations.value.filter((invitation) => !updatedIds.has(invitation.id)),
+    ]
+
+    if (manualAddStatus.value === 'declined') {
+      const declinedVolunteerIds = new Set(updatedInvitations.map((invitation) => invitation.volunteer_id))
+      finalVolunteerIds.value = new Set([...finalVolunteerIds.value].filter((id) => !declinedVolunteerIds.has(id)))
+    }
+
+    const statusLabel = manualAddStatus.value === 'accepted' ? 'disponibili' : 'non disponibili'
+    tableSuccess.value = `${formatCount(updatedInvitations.length, 'volontario aggiunto', 'volontari aggiunti')} come ${statusLabel}.`
+    manualAddSelectedIds.value = new Set()
+    closeManualAdd()
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      manualAddError.value = error.response?.data?.detail ?? 'Errore durante l\'aggiunta dei volontari'
+    } else {
+      manualAddError.value = 'Errore durante l\'aggiunta dei volontari'
+    }
+  } finally {
+    isAddingManualVolunteers.value = false
+  }
 }
 
 const inviteAllWithOneClick = async () => {
@@ -1128,6 +1206,10 @@ onMounted(async () => {
             <svg class="rail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14" /></svg>
             <span class="rail-value rail-action">Invita volontari</span>
           </button>
+          <button class="rail-row rail-row--button" type="button" @click="openManualAdd">
+            <svg class="rail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M19 8v6M16 11h6" /></svg>
+            <span class="rail-value rail-action">Aggiungi disponibilità</span>
+          </button>
           <button
             class="rail-row rail-row--button"
             type="button"
@@ -1245,6 +1327,94 @@ onMounted(async () => {
             </div>
           </footer>
         </form>
+      </section>
+    </div>
+
+    <!-- Manual volunteer add modal -->
+    <div v-if="isManualAddOpen" class="modal-backdrop" @click.self="closeManualAdd">
+      <section class="modal-sheet modal-sheet--wide">
+        <header class="modal-head">
+          <div class="breadcrumb">
+            <span>Staff</span>
+            <span class="sep">/</span>
+            <span class="breadcrumb-active">Aggiungi disponibilità</span>
+          </div>
+          <button class="modal-close" type="button" aria-label="Chiudi" @click="closeManualAdd">×</button>
+        </header>
+
+        <div class="manual-add-modal">
+          <div class="compose-picker">
+            <div class="composer-head">
+              <p class="composer-label">Volontari</p>
+              <button
+                v-if="uninvitedVolunteers.length > 0"
+                class="ghost-button ghost-button--xs"
+                type="button"
+                @click="toggleSelectAllManualAdd"
+              >
+                {{ allManualAddSelected ? 'Deseleziona tutti' : 'Seleziona tutti' }}
+              </button>
+            </div>
+            <p v-if="isLoadingVolunteers" class="muted muted-line">Caricamento…</p>
+            <p v-else-if="uninvitedVolunteers.length === 0" class="muted muted-line">
+              Tutti i volontari sono già presenti in questo evento.
+            </p>
+            <ul v-else class="list invite-list">
+              <li
+                v-for="vol in uninvitedVolunteers"
+                :key="vol.id"
+                class="volunteer-row"
+                :class="{ selected: manualAddSelectedIds.has(vol.id) }"
+                @click="toggleManualAdd(vol.id)"
+              >
+                <div>
+                  <strong>{{ vol.full_name }}</strong>
+                  <p class="muted text-sm">{{ vol.phone_e164 }}</p>
+                </div>
+                <div class="header-actions">
+                  <span v-if="vol.whatsapp_opt_in" class="pill pill--success text-xs">WA</span>
+                  <span class="check-mark">{{ manualAddSelectedIds.has(vol.id) ? '✓' : '' }}</span>
+                </div>
+              </li>
+            </ul>
+          </div>
+
+          <div class="manual-status-panel">
+            <p class="composer-label">Stato iniziale</p>
+            <label
+              v-for="option in invitationStatusOptions"
+              :key="option.response"
+              class="manual-status-option"
+              :class="{ selected: manualAddStatus === option.response }"
+            >
+              <input v-model="manualAddStatus" type="radio" :value="option.response" />
+              <span :class="['pill', option.response === 'accepted' ? 'pill--available' : 'pill--danger']">
+                {{ option.label }}
+              </span>
+            </label>
+            <p class="muted text-sm">
+              I volontari saranno aggiunti all'evento senza inviare messaggi WhatsApp.
+            </p>
+          </div>
+        </div>
+
+        <footer class="modal-foot">
+          <span class="muted text-sm">
+            {{ manualAddSelectedIds.size }} selezionati
+            <span v-if="manualAddError" class="error-text"> · {{ manualAddError }}</span>
+          </span>
+          <div class="foot-actions">
+            <button class="ghost-button" type="button" @click="closeManualAdd">Annulla</button>
+            <button
+              class="primary-button"
+              type="button"
+              :disabled="manualAddSelectedIds.size === 0 || isAddingManualVolunteers"
+              @click="addManualVolunteers"
+            >
+              {{ isAddingManualVolunteers ? 'Aggiungo…' : 'Aggiungi disponibilità' }}
+            </button>
+          </div>
+        </footer>
       </section>
     </div>
 
@@ -1716,9 +1886,51 @@ onMounted(async () => {
   background: var(--surface-hover);
 }
 
+.manual-add-modal {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(260px, 0.8fr);
+  gap: 1rem;
+  min-height: 420px;
+}
+
+.manual-status-panel {
+  display: grid;
+  align-content: start;
+  gap: 0.75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  padding: 1rem;
+}
+
+.manual-status-option {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  cursor: pointer;
+  padding: 0.75rem;
+}
+
+.manual-status-option.selected {
+  border-color: rgba(94, 92, 230, 0.42);
+  box-shadow: 0 0 0 3px rgba(94, 92, 230, 0.1);
+}
+
+.manual-status-option input {
+  margin: 0;
+}
+
 @media (max-width: 720px) {
   .edit-grid {
     grid-template-columns: 1fr;
+  }
+
+  .manual-add-modal {
+    grid-template-columns: 1fr;
+    min-height: auto;
   }
 
   .state-menu {
