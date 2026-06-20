@@ -13,6 +13,7 @@ type EventSummary = {
   description: string | null
   starts_at: string
   ends_at: string
+  duration_hours: number
   slots_needed: number
   status: string
   created_at: string
@@ -148,6 +149,13 @@ const formatTime = (value: string) =>
     hour: '2-digit',
     minute: '2-digit',
   })
+
+const formatDuration = (hours: number) => {
+  const value = Number.isInteger(hours)
+    ? String(hours)
+    : hours.toLocaleString('it-IT', { maximumFractionDigits: 2 })
+  return `${value} h`
+}
 
 const loadEvents = async () => {
   isLoading.value = true
@@ -297,6 +305,7 @@ onMounted(() => {
         <span>Evento</span>
         <span>Tipo</span>
         <span>Data</span>
+        <span class="ev-col-duration">Durata</span>
         <span>Luogo</span>
         <span class="ev-col-center">Posti</span>
         <span class="ev-col-state">Stato</span>
@@ -322,6 +331,7 @@ onMounted(() => {
           {{ formatDate(event.starts_at) }}
           <span class="muted text-xs">{{ formatTime(event.starts_at) }} – {{ formatTime(event.ends_at) }}</span>
         </span>
+        <span class="ev-col-duration">{{ formatDuration(event.duration_hours) }}</span>
         <span class="ev-loc">{{ event.location }}</span>
         <span class="ev-col-center">{{ event.slots_needed }}</span>
         <span class="ev-col-state">
@@ -436,7 +446,11 @@ onMounted(() => {
 <style scoped>
 .event-thead,
 .event-trow {
-  grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.1fr) 70px 130px 86px;
+  grid-template-columns: minmax(0, 2.2fr) minmax(0, 0.95fr) minmax(0, 1.15fr) 82px minmax(0, 1.05fr) 70px 130px 86px;
+}
+
+.ev-col-duration {
+  white-space: nowrap;
 }
 
 .ev-col-actions {

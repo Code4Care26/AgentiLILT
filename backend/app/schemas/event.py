@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 from app.models.event import EventStatus
 
@@ -31,5 +31,10 @@ class EventRead(BaseModel):
     status: EventStatus
     created_at: datetime
     updated_at: datetime
+
+    @computed_field
+    @property
+    def duration_hours(self) -> float:
+        return round((self.ends_at - self.starts_at).total_seconds() / 3600, 2)
 
     model_config = {"from_attributes": True}
