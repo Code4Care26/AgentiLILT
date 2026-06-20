@@ -41,6 +41,17 @@ type EventCreateRequest = {
   status: 'draft'
 }
 
+type EventSortKey =
+  | 'title'
+  | 'type'
+  | 'starts_at'
+  | 'duration_hours'
+  | 'location'
+  | 'slots_needed'
+  | 'status'
+
+type SortDirection = 'asc' | 'desc'
+
 const events = ref<EventSummary[]>([])
 const isLoading = ref(false)
 const isSubmitting = ref(false)
@@ -78,6 +89,8 @@ const router = useRouter()
 const statusFilter = ref<'all' | 'draft' | 'open' | 'closed' | 'completed'>('all')
 const typeFilter = ref<'all' | 'tour_prevenzione' | 'raccolta_fondi' | 'altro'>('all')
 const searchQuery = ref('')
+const sortKey = ref<EventSortKey>('starts_at')
+const sortDirection = ref<SortDirection>('desc')
 
 const toEventDateTime = (date: string, time: string) => `${date}T${time}:00`
 
@@ -90,12 +103,6 @@ const getEventNotes = (event: EventSummary) => {
   const [, ...notes] = event.description?.split('\n') ?? []
   return notes.join('\n')
 }
-
-const sortedEvents = computed(() =>
-  [...events.value].sort(
-    (a, b) => new Date(b.starts_at).getTime() - new Date(a.starts_at).getTime(),
-  ),
-)
 
 const statusTabs = computed(() => {
   const base = [
@@ -116,7 +123,7 @@ const statusTabs = computed(() => {
 
 const filteredEvents = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
-  return sortedEvents.value.filter((event) => {
+  return events.value.filter((event) => {
     if (statusFilter.value !== 'all' && event.status !== statusFilter.value) return false
     if (typeFilter.value !== 'all' && getEventType(event) !== typeFilter.value) return false
     if (q) {
@@ -126,6 +133,43 @@ const filteredEvents = computed(() => {
     return true
   })
 })
+
+const sortedFilteredEvents = computed(() => {
+  const direction = sortDirection.value === 'asc' ? 1 : -1
+  const getSortableValue = (event: EventSummary): string | number => {
+    if (sortKey.value === 'type') return typeLabelMap[getEventType(event)] ?? ''
+    return event[sortKey.value]
+  }
+
+  return [...filteredEvents.value].sort((a, b) => {
+    const aValue = getSortableValue(a)
+    const bValue = getSortableValue(b)
+
+    if (sortKey.value === 'starts_at') {
+      return (new Date(String(aValue)).getTime() - new Date(String(bValue)).getTime()) * direction
+    }
+
+    if (typeof aValue === 'number' && typeof bValue === 'number') {
+      return (aValue - bValue) * direction
+    }
+
+    return String(aValue).localeCompare(String(bValue), 'it-IT', { sensitivity: 'base' }) * direction
+  })
+})
+
+const toggleSort = (key: EventSortKey) => {
+  if (sortKey.value === key) {
+    sortDirection.value = sortDirection.value === 'asc' ? 'desc' : 'asc'
+    return
+  }
+  sortKey.value = key
+  sortDirection.value = key === 'starts_at' ? 'desc' : 'asc'
+}
+
+const sortIndicator = (key: EventSortKey) => {
+  if (sortKey.value !== key) return ''
+  return sortDirection.value === 'asc' ? '▲' : '▼'
+}
 
 const hasActiveFilters = computed(
   () => statusFilter.value !== 'all' || typeFilter.value !== 'all' || searchQuery.value.trim() !== '',
@@ -301,20 +345,20 @@ onMounted(() => {
       <p class="muted">Recupero dei dati mock dal backend locale.</p>
     </div>
 
-    <div v-else-if="filteredEvents.length" class="event-table">
+    <div v-else-if="sortedFilteredEvents.length" class="event-table">
       <div class="event-thead">
-        <span>Evento</span>
-        <span>Tipo</span>
-        <span>Data</span>
-        <span class="ev-col-duration">Durata</span>
-        <span>Luogo</span>
-        <span class="ev-col-center">Posti</span>
-        <span class="ev-col-state">Stato</span>
+        <button type="button" class="sort-head" @click="toggleSort('title')">Evento {{ sortIndicator('title') }}</button>
+        <button type="button" class="sort-head" @click="toggleSort('type')">Tipo {{ sortIndicator('type') }}</button>
+        <button type="button" class="sort-head" @click="toggleSort('starts_at')">Data {{ sortIndicator('starts_at') }}</button>
+        <button type="button" class="sort-head ev-col-duration" @click="toggleSort('duration_hours')">Durata {{ sortIndicator('duration_hours') }}</button>
+        <button type="button" class="sort-head" @click="toggleSort('location')">Luogo {{ sortIndicator('location') }}</button>
+        <button type="button" class="sort-head ev-col-center" @click="toggleSort('slots_needed')">Posti {{ sortIndicator('slots_needed') }}</button>
+        <button type="button" class="sort-head ev-col-state" @click="toggleSort('status')">Stato {{ sortIndicator('status') }}</button>
         <span class="ev-col-actions">Azioni</span>
       </div>
 
       <div
-        v-for="event in filteredEvents"
+        v-for="event in sortedFilteredEvents"
         :key="event.id"
         class="event-trow"
         role="button"
@@ -457,6 +501,18 @@ onMounted(() => {
 .ev-col-actions {
   display: flex;
   justify-content: flex-end;
+}
+
+.sort-head {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  padding: 0;
+  cursor: pointer;
 }
 
 .link-danger {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import axios from 'axios'
 import confetti from 'canvas-confetti'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import client from '../api/client'
@@ -99,6 +99,19 @@ const eventError = ref('')
 const tableError = ref('')
 const tableSuccess = ref('')
 const locationPhoto = ref<LocationPhoto | null>(null)
+const isEditModalOpen = ref(false)
+const isSavingEvent = ref(false)
+
+const editForm = reactive({
+  title: '',
+  type: 'altro',
+  location: '',
+  date: '',
+  start_time: '09:00',
+  end_time: '13:00',
+  slots_needed: 1,
+  notes: '',
+})
 
 const statusLabelMap: Record<string, string> = {
   draft: 'Bozza',
@@ -143,6 +156,21 @@ const formatDateTime = (value: string) =>
     minute: '2-digit',
     hour12: false,
   })
+
+const toInputDate = (value: string) => {
+  const date = new Date(value)
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+const toInputTime = (value: string) => {
+  const date = new Date(value)
+  const hours = String(date.getHours()).padStart(2, '0')
+  const minutes = String(date.getMinutes()).padStart(2, '0')
+  return `${hours}:${minutes}`
+}
 
 const typeLabelMap: Record<string, string> = {
   tour_prevenzione: 'Tour prevenzione',
@@ -190,6 +218,8 @@ const canOpenEvent = computed(() =>
   event.value?.status === 'draft'
   && counts.value.staffed === event.value.slots_needed,
 )
+
+const canEditEvent = computed(() => event.value?.status === 'draft')
 
 const staffNudge = computed(() => {
   if (rows.value.length === 0) return ''
@@ -300,6 +330,59 @@ const openEvent = async () => {
     }
   } finally {
     isOpeningEvent.value = false
+  }
+}
+
+const openEditEvent = () => {
+  if (!event.value || !canEditEvent.value) return
+  tableSuccess.value = ''
+  eventError.value = ''
+
+  editForm.title = event.value.title
+  editForm.type = eventType.value
+  editForm.location = event.value.location
+  editForm.date = toInputDate(event.value.starts_at)
+  editForm.start_time = toInputTime(event.value.starts_at)
+  editForm.end_time = toInputTime(event.value.ends_at)
+  editForm.slots_needed = event.value.slots_needed
+  editForm.notes = eventNotes.value
+
+  isEditModalOpen.value = true
+}
+
+const closeEditEvent = () => {
+  isEditModalOpen.value = false
+}
+
+const saveEventChanges = async () => {
+  if (!event.value || !canEditEvent.value || isSavingEvent.value) return
+
+  isSavingEvent.value = true
+  eventError.value = ''
+  tableSuccess.value = ''
+
+  try {
+    const response = await client.patch<EventRead>(`/events/${eventId}`, {
+      title: editForm.title,
+      description: [editForm.type, editForm.notes.trim()].filter(Boolean).join('\n') || null,
+      location: editForm.location,
+      starts_at: `${editForm.date}T${editForm.start_time}:00`,
+      ends_at: `${editForm.date}T${editForm.end_time}:00`,
+      slots_needed: editForm.slots_needed,
+    })
+
+    event.value = response.data
+    void loadLocationPhoto(response.data.location)
+    tableSuccess.value = 'Evento aggiornato con successo.'
+    closeEditEvent()
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      eventError.value = error.response?.data?.detail ?? 'Impossibile aggiornare l evento'
+    } else {
+      eventError.value = 'Impossibile aggiornare l evento'
+    }
+  } finally {
+    isSavingEvent.value = false
   }
 }
 
@@ -487,6 +570,11 @@ const uninvitedVolunteers = computed(() =>
   volunteers.value.filter((v) => !invitedVolunteerIds.value.has(v.id)),
 )
 
+const allUninvitedSelected = computed(() =>
+  uninvitedVolunteers.value.length > 0
+  && uninvitedVolunteers.value.every((vol) => inviteSelectedIds.value.has(vol.id)),
+)
+
 const openInvite = () => {
   inviteSelectedIds.value = new Set()
   inviteError.value = ''
@@ -502,6 +590,20 @@ const toggleInvite = (id: string) => {
   if (next.has(id)) next.delete(id)
   else next.add(id)
   inviteSelectedIds.value = next
+}
+
+const toggleSelectAllInvites = () => {
+  if (allUninvitedSelected.value) {
+    inviteSelectedIds.value = new Set()
+    return
+  }
+  inviteSelectedIds.value = new Set(uninvitedVolunteers.value.map((vol) => vol.id))
+}
+
+const inviteAllWithOneClick = async () => {
+  if (isSendingInvitations.value || uninvitedVolunteers.value.length === 0) return
+  inviteSelectedIds.value = new Set(uninvitedVolunteers.value.map((vol) => vol.id))
+  await sendInvitations()
 }
 
 const sendInvitations = async () => {
@@ -778,6 +880,15 @@ onMounted(async () => {
         <div v-if="event" class="event-status-actions">
           <span class="pill pill--onhero">{{ statusLabelMap[event.status] ?? event.status }}</span>
           <button
+            v-if="canEditEvent"
+            class="edit-event-button edit-event-button--onhero"
+            type="button"
+            :disabled="isSavingEvent"
+            @click="openEditEvent"
+          >
+            Modifica
+          </button>
+          <button
             v-if="canOpenEvent"
             class="open-event-button open-event-button--onhero"
             type="button"
@@ -815,6 +926,15 @@ onMounted(async () => {
       </button>
       <div v-if="event" class="event-status-actions">
         <span class="pill">{{ statusLabelMap[event.status] ?? event.status }}</span>
+        <button
+          v-if="canEditEvent"
+          class="edit-event-button"
+          type="button"
+          :disabled="isSavingEvent"
+          @click="openEditEvent"
+        >
+          Modifica
+        </button>
         <button
           v-if="canOpenEvent"
           class="open-event-button"
@@ -1057,6 +1177,77 @@ onMounted(async () => {
       </aside>
     </div>
 
+    <div v-if="isEditModalOpen" class="modal-backdrop" @click.self="closeEditEvent">
+      <section class="modal-sheet">
+        <header class="modal-head">
+          <div class="breadcrumb">
+            <span>Eventi</span>
+            <span class="sep">/</span>
+            <span class="breadcrumb-active">Modifica evento</span>
+          </div>
+          <button class="modal-close" type="button" aria-label="Chiudi" @click="closeEditEvent">×</button>
+        </header>
+
+        <form class="edit-event-form" @submit.prevent="saveEventChanges">
+          <div class="edit-grid">
+            <label class="edit-field edit-field--wide">
+              <span class="edit-label">Titolo</span>
+              <input v-model="editForm.title" type="text" required minlength="3" maxlength="255" />
+            </label>
+
+            <label class="edit-field">
+              <span class="edit-label">Tipo</span>
+              <select v-model="editForm.type">
+                <option value="tour_prevenzione">Tour prevenzione</option>
+                <option value="raccolta_fondi">Raccolta fondi</option>
+                <option value="altro">Altro</option>
+              </select>
+            </label>
+
+            <label class="edit-field edit-field--wide">
+              <span class="edit-label">Luogo</span>
+              <input v-model="editForm.location" type="text" required minlength="2" maxlength="255" />
+            </label>
+
+            <label class="edit-field">
+              <span class="edit-label">Data</span>
+              <input v-model="editForm.date" type="date" required />
+            </label>
+
+            <label class="edit-field">
+              <span class="edit-label">Inizio</span>
+              <input v-model="editForm.start_time" type="time" required />
+            </label>
+
+            <label class="edit-field">
+              <span class="edit-label">Fine</span>
+              <input v-model="editForm.end_time" type="time" required />
+            </label>
+
+            <label class="edit-field">
+              <span class="edit-label">Posti richiesti</span>
+              <input v-model.number="editForm.slots_needed" type="number" min="1" max="500" required />
+            </label>
+
+            <label class="edit-field edit-field--wide">
+              <span class="edit-label">Note</span>
+              <textarea v-model="editForm.notes" rows="4" placeholder="Dettagli operativi" />
+            </label>
+          </div>
+
+          <footer class="modal-foot">
+            <span class="muted text-sm">Puoi modificare un evento solo quando e in stato Bozza.</span>
+            <div class="foot-actions">
+              <button class="ghost-button" type="button" @click="closeEditEvent">Annulla</button>
+              <button class="primary-button" type="submit" :disabled="isSavingEvent">
+                {{ isSavingEvent ? 'Salvataggio...' : 'Salva modifiche' }}
+              </button>
+            </div>
+          </footer>
+        </form>
+      </section>
+    </div>
+
     <!-- Invite modal -->
     <div v-if="isInviteOpen" class="modal-backdrop" @click.self="closeInvite">
       <section class="modal-sheet modal-sheet--wide">
@@ -1072,7 +1263,26 @@ onMounted(async () => {
         <div class="compose-modal">
           <!-- Left: recipient picker -->
           <div class="compose-picker">
-            <p class="composer-label">Destinatari</p>
+            <div class="composer-head">
+              <p class="composer-label">Destinatari</p>
+              <button
+                v-if="uninvitedVolunteers.length > 0"
+                class="ghost-button ghost-button--xs"
+                type="button"
+                @click="toggleSelectAllInvites"
+              >
+                {{ allUninvitedSelected ? 'Deseleziona tutti' : 'Seleziona tutti' }}
+              </button>
+              <button
+                v-if="uninvitedVolunteers.length > 0"
+                class="primary-button ghost-button--xs"
+                type="button"
+                :disabled="isSendingInvitations"
+                @click="inviteAllWithOneClick"
+              >
+                Invita tutti ora
+              </button>
+            </div>
             <p v-if="isLoadingVolunteers" class="muted muted-line">Caricamento…</p>
             <p v-else-if="uninvitedVolunteers.length === 0" class="muted muted-line">
               Tutti i volontari sono già stati invitati.
@@ -1315,6 +1525,30 @@ onMounted(async () => {
   font-weight: 600;
 }
 
+.edit-event-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 0.22rem 0.7rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.edit-event-button:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.edit-event-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
 .open-event-button:hover:not(:disabled) {
   background: rgba(63, 166, 106, 0.18);
   border-color: rgba(63, 166, 106, 0.42);
@@ -1331,9 +1565,61 @@ onMounted(async () => {
   color: #fff;
 }
 
+.edit-event-button--onhero {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(255, 255, 255, 0.48);
+}
+
+.edit-event-button--onhero:hover:not(:disabled) {
+  background: #fff;
+}
+
 .open-event-button--onhero:hover:not(:disabled) {
   background: rgba(45, 122, 79, 0.92);
   border-color: rgba(255, 255, 255, 0.4);
+}
+
+.edit-event-form {
+  display: grid;
+  gap: 1.2rem;
+  padding: 0.5rem 0.35rem 0.25rem;
+}
+
+.edit-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem 1.1rem;
+}
+
+.edit-field {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.edit-field--wide {
+  grid-column: 1 / -1;
+}
+
+.edit-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.edit-field input,
+.edit-field select,
+.edit-field textarea {
+  width: 100%;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  padding: 0.62rem 0.75rem;
+}
+
+.edit-field textarea {
+  resize: vertical;
 }
 
 .volunteer-panel {
@@ -1431,6 +1717,10 @@ onMounted(async () => {
 }
 
 @media (max-width: 720px) {
+  .edit-grid {
+    grid-template-columns: 1fr;
+  }
+
   .state-menu {
     left: 0;
     right: auto;

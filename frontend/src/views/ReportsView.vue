@@ -48,6 +48,10 @@ type VolunteerDetailResponse = {
   available_groups: VolunteerGroupSummary[]
 }
 
+type SortDirection = 'asc' | 'desc'
+type TopVolunteerSortKey = 'full_name' | 'volunteered_hours' | 'assignment_count' | 'last_event_at'
+type VolunteerEventSortKey = 'title' | 'starts_at' | 'hours' | 'status'
+
 const activeTab = ref<ReportTab>('global')
 const volunteers = ref<Volunteer[]>([])
 const events = ref<EventSummary[]>([])
@@ -61,6 +65,10 @@ const errorMessage = ref('')
 const volunteerDetailError = ref('')
 const shareFeedback = ref('')
 const shareDraft = ref('')
+const topVolunteerSortKey = ref<TopVolunteerSortKey>('volunteered_hours')
+const topVolunteerSortDirection = ref<SortDirection>('desc')
+const volunteerEventSortKey = ref<VolunteerEventSortKey>('starts_at')
+const volunteerEventSortDirection = ref<SortDirection>('desc')
 
 const reportTabs: Array<{ id: ReportTab; label: string }> = [
   { id: 'global', label: 'Globale' },
@@ -99,6 +107,26 @@ const topVolunteers = computed(() =>
     .slice(0, 5),
 )
 
+const sortedTopVolunteers = computed(() => {
+  const direction = topVolunteerSortDirection.value === 'asc' ? 1 : -1
+  return [...topVolunteers.value].sort((a, b) => {
+    if (topVolunteerSortKey.value === 'last_event_at') {
+      const aValue = a.last_event_at ? new Date(a.last_event_at).getTime() : -Infinity
+      const bValue = b.last_event_at ? new Date(b.last_event_at).getTime() : -Infinity
+      return (aValue - bValue) * direction
+    }
+
+    const aValue = a[topVolunteerSortKey.value]
+    const bValue = b[topVolunteerSortKey.value]
+
+    if (typeof aValue === 'number' && typeof bValue === 'number') {
+      return (aValue - bValue) * direction
+    }
+
+    return String(aValue).localeCompare(String(bValue), 'it-IT', { sensitivity: 'base' }) * direction
+  })
+})
+
 const filteredVolunteers = computed(() => {
   const q = volunteerSearch.value.trim().toLowerCase()
   if (!q) {
@@ -112,9 +140,57 @@ const filteredVolunteers = computed(() => {
 })
 
 const selectedVolunteerEvents = computed(() => selectedVolunteerDetail.value?.associated_groups ?? [])
+const sortedSelectedVolunteerEvents = computed(() => {
+  const direction = volunteerEventSortDirection.value === 'asc' ? 1 : -1
+  return [...selectedVolunteerEvents.value].sort((a, b) => {
+    if (volunteerEventSortKey.value === 'hours') {
+      return (groupHours(a) - groupHours(b)) * direction
+    }
+
+    if (volunteerEventSortKey.value === 'starts_at') {
+      return (new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime()) * direction
+    }
+
+    const aValue = a[volunteerEventSortKey.value]
+    const bValue = b[volunteerEventSortKey.value]
+    return String(aValue).localeCompare(String(bValue), 'it-IT', { sensitivity: 'base' }) * direction
+  })
+})
 const selectedVolunteerHours = computed(
   () => selectedVolunteer.value?.volunteered_hours ?? selectedVolunteerDetail.value?.volunteer.volunteered_hours ?? 0,
 )
+
+const toggleTopVolunteerSort = (key: TopVolunteerSortKey) => {
+  if (topVolunteerSortKey.value === key) {
+    topVolunteerSortDirection.value = topVolunteerSortDirection.value === 'asc' ? 'desc' : 'asc'
+    return
+  }
+
+  topVolunteerSortKey.value = key
+  topVolunteerSortDirection.value = key === 'volunteered_hours' || key === 'assignment_count' || key === 'last_event_at'
+    ? 'desc'
+    : 'asc'
+}
+
+const topVolunteerSortIndicator = (key: TopVolunteerSortKey) => {
+  if (topVolunteerSortKey.value !== key) return ''
+  return topVolunteerSortDirection.value === 'asc' ? '▲' : '▼'
+}
+
+const toggleVolunteerEventSort = (key: VolunteerEventSortKey) => {
+  if (volunteerEventSortKey.value === key) {
+    volunteerEventSortDirection.value = volunteerEventSortDirection.value === 'asc' ? 'desc' : 'asc'
+    return
+  }
+
+  volunteerEventSortKey.value = key
+  volunteerEventSortDirection.value = key === 'starts_at' || key === 'hours' ? 'desc' : 'asc'
+}
+
+const volunteerEventSortIndicator = (key: VolunteerEventSortKey) => {
+  if (volunteerEventSortKey.value !== key) return ''
+  return volunteerEventSortDirection.value === 'asc' ? '▲' : '▼'
+}
 
 const formatDate = (value: string): string =>
   new Date(value).toLocaleDateString('it-IT', {
@@ -359,13 +435,13 @@ onMounted(() => {
 
         <div v-if="topVolunteers.length" class="report-table">
           <div class="report-thead">
-            <span>Volontario</span>
-            <span class="report-col-center">Ore</span>
-            <span class="report-col-center">Eventi</span>
-            <span>Ultimo evento</span>
+            <button type="button" class="sort-head" @click="toggleTopVolunteerSort('full_name')">Volontario {{ topVolunteerSortIndicator('full_name') }}</button>
+            <button type="button" class="sort-head report-col-center" @click="toggleTopVolunteerSort('volunteered_hours')">Ore {{ topVolunteerSortIndicator('volunteered_hours') }}</button>
+            <button type="button" class="sort-head report-col-center" @click="toggleTopVolunteerSort('assignment_count')">Eventi {{ topVolunteerSortIndicator('assignment_count') }}</button>
+            <button type="button" class="sort-head" @click="toggleTopVolunteerSort('last_event_at')">Ultimo evento {{ topVolunteerSortIndicator('last_event_at') }}</button>
           </div>
           <button
-            v-for="volunteer in topVolunteers"
+            v-for="volunteer in sortedTopVolunteers"
             :key="volunteer.id"
             class="report-trow"
             type="button"
@@ -460,14 +536,14 @@ onMounted(() => {
             <p class="muted">Caricamento dettaglio volontario...</p>
           </div>
 
-          <div v-else-if="selectedVolunteerEvents.length" class="report-event-table">
+          <div v-else-if="sortedSelectedVolunteerEvents.length" class="report-event-table">
             <div class="report-event-thead">
-              <span>Evento</span>
-              <span>Data</span>
-              <span class="report-col-center">Ore</span>
-              <span class="report-col-state">Stato</span>
+              <button type="button" class="sort-head" @click="toggleVolunteerEventSort('title')">Evento {{ volunteerEventSortIndicator('title') }}</button>
+              <button type="button" class="sort-head" @click="toggleVolunteerEventSort('starts_at')">Data {{ volunteerEventSortIndicator('starts_at') }}</button>
+              <button type="button" class="sort-head report-col-center" @click="toggleVolunteerEventSort('hours')">Ore {{ volunteerEventSortIndicator('hours') }}</button>
+              <button type="button" class="sort-head report-col-state" @click="toggleVolunteerEventSort('status')">Stato {{ volunteerEventSortIndicator('status') }}</button>
             </div>
-            <div v-for="group in selectedVolunteerEvents" :key="group.event_id" class="report-event-trow">
+            <div v-for="group in sortedSelectedVolunteerEvents" :key="group.event_id" class="report-event-trow">
               <span class="report-identity">
                 <strong>{{ group.title }}</strong>
                 <span class="muted text-xs">{{ group.location }}</span>
@@ -844,6 +920,18 @@ onMounted(() => {
 
 .share-action {
   min-height: 42px;
+}
+
+.sort-head {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  padding: 0;
+  cursor: pointer;
 }
 
 @media (max-width: 1100px) {

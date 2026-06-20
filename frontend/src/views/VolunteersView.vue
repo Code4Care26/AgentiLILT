@@ -86,6 +86,16 @@ type VolunteerDetailResponse = {
 
 type EditableField = 'full_name' | 'phone_e164' | 'email'
 
+type VolunteerSortKey =
+  | 'full_name'
+  | 'phone_e164'
+  | 'assignment_count'
+  | 'volunteered_hours'
+  | 'last_event_at'
+  | 'whatsapp_opt_in'
+
+type SortDirection = 'asc' | 'desc'
+
 const volunteers = ref<Volunteer[]>([])
 const isLoading = ref(false)
 const errorMessage = ref('')
@@ -96,6 +106,8 @@ const editingContactId = ref<string | null>(null)
 const participationFilter = ref<ParticipationFilter>('all')
 const whatsappFilter = ref<WhatsappFilter>('all')
 const searchQuery = ref('')
+const volunteerSortKey = ref<VolunteerSortKey>('full_name')
+const volunteerSortDirection = ref<SortDirection>('asc')
 
 const contactForm = reactive({
   full_name: '',
@@ -292,6 +304,46 @@ const filteredVolunteers = computed(() => {
   })
 })
 
+const sortedFilteredVolunteers = computed(() => {
+  const direction = volunteerSortDirection.value === 'asc' ? 1 : -1
+
+  return [...filteredVolunteers.value].sort((a, b) => {
+    if (volunteerSortKey.value === 'last_event_at') {
+      const aValue = a.last_event_at ? new Date(a.last_event_at).getTime() : -Infinity
+      const bValue = b.last_event_at ? new Date(b.last_event_at).getTime() : -Infinity
+      return (aValue - bValue) * direction
+    }
+
+    if (volunteerSortKey.value === 'whatsapp_opt_in') {
+      return (Number(a.whatsapp_opt_in) - Number(b.whatsapp_opt_in)) * direction
+    }
+
+    const aValue = a[volunteerSortKey.value]
+    const bValue = b[volunteerSortKey.value]
+
+    if (typeof aValue === 'number' && typeof bValue === 'number') {
+      return (aValue - bValue) * direction
+    }
+
+    return String(aValue).localeCompare(String(bValue), 'it-IT', { sensitivity: 'base' }) * direction
+  })
+})
+
+const toggleVolunteerSort = (key: VolunteerSortKey) => {
+  if (volunteerSortKey.value === key) {
+    volunteerSortDirection.value = volunteerSortDirection.value === 'asc' ? 'desc' : 'asc'
+    return
+  }
+
+  volunteerSortKey.value = key
+  volunteerSortDirection.value = key === 'last_event_at' ? 'desc' : 'asc'
+}
+
+const volunteerSortIndicator = (key: VolunteerSortKey) => {
+  if (volunteerSortKey.value !== key) return ''
+  return volunteerSortDirection.value === 'asc' ? '▲' : '▼'
+}
+
 const hasActiveFilters = computed(
   () => participationFilter.value !== 'all' || whatsappFilter.value !== 'all' || searchQuery.value.trim() !== '',
 )
@@ -424,6 +476,27 @@ const triggerFilePicker = () => {
   importMessage.value = ''
   errorMessage.value = ''
   fileInput.value?.click()
+}
+
+const exportVolunteers = () => {
+  const rows = volunteers.value.map((v) => ({
+    'Nome e cognome': v.full_name,
+    'Telefono': v.phone_e164,
+    'Email': v.email ?? '',
+    'WhatsApp opt-in': v.whatsapp_opt_in ? 'Si' : 'No',
+    'Numero eventi': v.assignment_count,
+    'Ore volontariato': v.volunteered_hours,
+    'Ultimo evento': v.last_event_title ?? '',
+    'Data ultimo evento': v.last_event_at ? new Date(v.last_event_at).toLocaleDateString('it-IT') : '',
+    'Aggiunto il': new Date(v.created_at).toLocaleDateString('it-IT'),
+  }))
+
+  const worksheet = XLSX.utils.json_to_sheet(rows)
+  const workbook = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(workbook, worksheet, 'Volontari')
+
+  const date = new Date().toISOString().slice(0, 10)
+  XLSX.writeFile(workbook, `volontari_lilt_${date}.xlsx`)
 }
 
 const onFileSelected = async (event: Event) => {
@@ -697,6 +770,9 @@ onMounted(() => {
             <button type="button" class="import-button" @click="triggerFilePicker">
               Importa file
             </button>
+            <button type="button" class="secondary-button" :disabled="volunteers.length === 0" @click="exportVolunteers">
+              Esporta .xlsx
+            </button>
           </div>
         </div>
 
@@ -782,18 +858,18 @@ onMounted(() => {
           <p class="muted">Caricamento volontari...</p>
         </div>
 
-        <div v-else-if="filteredVolunteers.length" class="volunteer-table">
+        <div v-else-if="sortedFilteredVolunteers.length" class="volunteer-table">
           <div class="volunteer-thead">
-            <span>Volontario</span>
-            <span>Contatti</span>
-            <span class="volunteer-col-center volunteer-col-events">Eventi</span>
-            <span class="volunteer-col-center volunteer-col-hours">Ore</span>
-            <span>Ultimo evento</span>
-            <span class="volunteer-col-state">WhatsApp</span>
+            <button type="button" class="sort-head" @click="toggleVolunteerSort('full_name')">Volontario {{ volunteerSortIndicator('full_name') }}</button>
+            <button type="button" class="sort-head" @click="toggleVolunteerSort('phone_e164')">Contatti {{ volunteerSortIndicator('phone_e164') }}</button>
+            <button type="button" class="sort-head volunteer-col-center volunteer-col-events" @click="toggleVolunteerSort('assignment_count')">Eventi {{ volunteerSortIndicator('assignment_count') }}</button>
+            <button type="button" class="sort-head volunteer-col-center volunteer-col-hours" @click="toggleVolunteerSort('volunteered_hours')">Ore {{ volunteerSortIndicator('volunteered_hours') }}</button>
+            <button type="button" class="sort-head" @click="toggleVolunteerSort('last_event_at')">Ultimo evento {{ volunteerSortIndicator('last_event_at') }}</button>
+            <button type="button" class="sort-head volunteer-col-state" @click="toggleVolunteerSort('whatsapp_opt_in')">WhatsApp {{ volunteerSortIndicator('whatsapp_opt_in') }}</button>
             <span class="volunteer-actions-head">Azioni</span>
           </div>
 
-          <template v-for="volunteer in filteredVolunteers" :key="volunteer.id">
+          <template v-for="volunteer in sortedFilteredVolunteers" :key="volunteer.id">
             <div
               class="volunteer-trow"
               role="button"
@@ -1277,6 +1353,18 @@ onMounted(() => {
   color: var(--accent);
   cursor: pointer;
   padding: 0;
+}
+
+.sort-head {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  padding: 0;
+  cursor: pointer;
 }
 
 .pill--available {
