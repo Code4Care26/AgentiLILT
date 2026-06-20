@@ -16,6 +16,10 @@ class EventCreate(BaseModel):
     status: EventStatus = EventStatus.draft
 
 
+class EventStatusUpdate(BaseModel):
+    status: EventStatus
+
+
 class EventRead(BaseModel):
     id: uuid.UUID
     title: str

@@ -91,6 +91,7 @@ const isLoadingEvent = ref(false)
 const isLoadingInvitations = ref(false)
 const isLoadingVolunteers = ref(false)
 const isStaffing = ref(false)
+const isOpeningEvent = ref(false)
 const updatingInvitationId = ref<string | null>(null)
 const openInvitationMenuId = ref<string | null>(null)
 
@@ -184,6 +185,11 @@ const counts = computed(() => {
   return c
 })
 
+const canOpenEvent = computed(() =>
+  event.value?.status === 'draft'
+  && counts.value.staffed === event.value.slots_needed,
+)
+
 const staffNudge = computed(() => {
   if (rows.value.length === 0) return ''
   if (counts.value.staffed > 0) return ''
@@ -271,6 +277,29 @@ const unstaffSelected = async () => {
   const target = [...finalVolunteerIds.value].filter((id) => !removeIds.has(id))
   const ok = await persistStaff(target)
   if (ok) tableSuccess.value = 'Volontari rimossi dallo staff.'
+}
+
+const openEvent = async () => {
+  if (!event.value || !canOpenEvent.value || isOpeningEvent.value) return
+  const confirmed = window.confirm('Aprire questo evento? Dopo la conferma lo stato diventera Aperto.')
+  if (!confirmed) return
+
+  isOpeningEvent.value = true
+  eventError.value = ''
+  tableSuccess.value = ''
+  try {
+    const result = await client.patch<EventRead>(`/events/${eventId}/status`, { status: 'open' })
+    event.value = result.data
+    tableSuccess.value = 'Evento aperto.'
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      eventError.value = error.response?.data?.detail ?? 'Impossibile aprire l\'evento'
+    } else {
+      eventError.value = 'Impossibile aprire l\'evento'
+    }
+  } finally {
+    isOpeningEvent.value = false
+  }
 }
 
 const invitationStatusOptionsFor = (row: VolunteerRow) =>
@@ -735,7 +764,18 @@ onMounted(async () => {
         <button class="banner-button" type="button" @click="router.push('/events')">
           ← Torna agli eventi
         </button>
-        <span v-if="event" class="pill pill--onhero">{{ statusLabelMap[event.status] ?? event.status }}</span>
+        <div v-if="event" class="event-status-actions">
+          <span class="pill pill--onhero">{{ statusLabelMap[event.status] ?? event.status }}</span>
+          <button
+            v-if="canOpenEvent"
+            class="open-event-button open-event-button--onhero"
+            type="button"
+            :disabled="isOpeningEvent"
+            @click="openEvent"
+          >
+            {{ isOpeningEvent ? 'Apro...' : 'Apri' }}
+          </button>
+        </div>
       </div>
       <div class="event-banner-overlay">
         <div class="event-banner-text">
@@ -762,7 +802,18 @@ onMounted(async () => {
       <button class="secondary-button" type="button" @click="router.push('/events')">
         ← Torna agli eventi
       </button>
-      <span v-if="event" class="pill">{{ statusLabelMap[event.status] ?? event.status }}</span>
+      <div v-if="event" class="event-status-actions">
+        <span class="pill">{{ statusLabelMap[event.status] ?? event.status }}</span>
+        <button
+          v-if="canOpenEvent"
+          class="open-event-button"
+          type="button"
+          :disabled="isOpeningEvent"
+          @click="openEvent"
+        >
+          {{ isOpeningEvent ? 'Apro...' : 'Apri' }}
+        </button>
+      </div>
     </div>
 
     <p v-if="eventError" class="error-text page-feedback">{{ eventError }}</p>
@@ -1229,6 +1280,49 @@ onMounted(async () => {
 
 .rail-dot--available {
   background: #ffb020;
+}
+
+.event-status-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.open-event-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 0.22rem 0.7rem;
+  border: 1px solid rgba(63, 166, 106, 0.28);
+  border-radius: 999px;
+  background: rgba(63, 166, 106, 0.12);
+  color: #2d7a4f;
+  cursor: pointer;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.open-event-button:hover:not(:disabled) {
+  background: rgba(63, 166, 106, 0.18);
+  border-color: rgba(63, 166, 106, 0.42);
+}
+
+.open-event-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.open-event-button--onhero {
+  background: rgba(63, 166, 106, 0.88);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #fff;
+}
+
+.open-event-button--onhero:hover:not(:disabled) {
+  background: rgba(45, 122, 79, 0.92);
+  border-color: rgba(255, 255, 255, 0.4);
 }
 
 .volunteer-panel {

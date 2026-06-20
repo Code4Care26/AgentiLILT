@@ -1,7 +1,7 @@
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_staff
@@ -10,7 +10,7 @@ from app.models.event import Event, EventStatus
 from app.models.invitation import Invitation, InvitationResponse
 from app.models.message_log import MessageLog
 from app.models.staff_user import StaffUser
-from app.schemas.event import EventCreate, EventRead
+from app.schemas.event import EventCreate, EventRead, EventStatusUpdate
 from app.schemas.event_final_volunteer import (
     EventFinalVolunteerRead,
     EventFinalVolunteerUpdate,
@@ -82,6 +82,48 @@ def get_event(
 ) -> EventRead:
     parsed_event_id = _parse_event_id(event_id)
     event = _get_event_or_404(db, parsed_event_id)
+    return EventRead.model_validate(event)
+
+
+@router.patch("/{event_id}/status", response_model=EventRead)
+def update_event_status(
+    event_id: str,
+    payload: EventStatusUpdate,
+    db: Session = Depends(get_db),
+    _: StaffUser = Depends(get_current_staff),
+) -> EventRead:
+    parsed_event_id = _parse_event_id(event_id)
+    event = _get_event_or_404(db, parsed_event_id)
+    if payload.status != EventStatus.open:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Only opening an event is supported.",
+        )
+    if event.status != EventStatus.draft:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only draft events can be opened.",
+        )
+
+    staffed_total = (
+        db.scalar(
+            select(func.count(Invitation.id)).where(
+                Invitation.event_id == event.id,
+                Invitation.is_staffed.is_(True),
+            )
+        )
+        or 0
+    )
+    if staffed_total != event.slots_needed:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Event staff must be complete before opening.",
+        )
+
+    event.status = EventStatus.open
+    db.add(event)
+    db.commit()
+    db.refresh(event)
     return EventRead.model_validate(event)
 
 
