@@ -964,7 +964,7 @@ onMounted(async () => {
         <div class="rail-group">
           <span class="rail-label">Candidature</span>
           <div class="rail-row">
-            <span class="rail-dot rail-dot--success" aria-hidden="true" />
+            <span class="rail-dot rail-dot--available" aria-hidden="true" />
             <span class="rail-value">Adesioni</span>
             <span class="rail-count">{{ counts.available + counts.staffed }}</span>
           </div>
@@ -1225,6 +1225,10 @@ onMounted(async () => {
   background: rgba(63, 166, 106, 0.1);
   color: #2d7a4f;
   border-color: rgba(63, 166, 106, 0.25);
+}
+
+.rail-dot--available {
+  background: #ffb020;
 }
 
 .volunteer-panel {
