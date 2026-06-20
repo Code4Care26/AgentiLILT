@@ -5,7 +5,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="ignore"
+    )
 
     app_name: str = "LILT Volunteers API"
     app_env: str = "development"
@@ -28,6 +30,13 @@ class Settings(BaseSettings):
 
     whatsapp_phone_number_id: str = "no-number"
     whatsapp_access_token: str = "no-token"
+
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 465
+    smtp_username: str = ""
+    smtp_app_password: str = ""
+    smtp_from_email: str = ""
+    smtp_from_name: str = "LILT Volunteers"
 
 
 @lru_cache(maxsize=1)
