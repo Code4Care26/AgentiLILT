@@ -218,10 +218,6 @@ const formatPreviewTimeParts = (value: string) => {
   }
 }
 
-const previewDate = computed(() => formatPreviewDate(form.date))
-const startClock = computed(() => formatPreviewTimeParts(form.start_time))
-const endClock = computed(() => formatPreviewTimeParts(form.end_time))
-
 const loadEvents = async () => {
   isLoading.value = true
   errorMessage.value = ''
