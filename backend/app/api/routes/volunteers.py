@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_staff
 from app.core.config import settings
 from app.core.database import get_db
-from app.models.event import Event
+from app.models.event import Event, EventStatus
 from app.models.event_assignment import EventAssignment
 from app.models.invitation import Invitation, InvitationResponse
 from app.models.staff_user import StaffUser
@@ -26,6 +26,75 @@ from app.schemas.volunteer import (
 )
 
 router = APIRouter()
+
+
+def _empty_volunteer_stats(
+    volunteer_ids: list[uuid.UUID],
+) -> dict[uuid.UUID, dict[str, object]]:
+    return {
+        volunteer_id: {
+            "assignment_count": 0,
+            "volunteered_hours": 0.0,
+            "last_event_title": None,
+            "last_event_at": None,
+        }
+        for volunteer_id in volunteer_ids
+    }
+
+
+def _get_volunteer_stats(
+    db: Session, volunteer_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, dict[str, object]]:
+    stats_by_volunteer = _empty_volunteer_stats(volunteer_ids)
+    if not volunteer_ids:
+        return stats_by_volunteer
+
+    staffed_rows = db.execute(
+        select(
+            Invitation.volunteer_id,
+            Event.title,
+            Event.starts_at,
+            Event.ends_at,
+            Event.status,
+        )
+        .join(Event, Event.id == Invitation.event_id)
+        .where(
+            Invitation.volunteer_id.in_(volunteer_ids),
+            Invitation.is_staffed.is_(True),
+        )
+    ).all()
+
+    for volunteer_id, event_title, starts_at, ends_at, event_status in staffed_rows:
+        stats = stats_by_volunteer[volunteer_id]
+        stats["assignment_count"] = int(stats["assignment_count"]) + 1
+        if event_status == EventStatus.completed:
+            stats["volunteered_hours"] = float(stats["volunteered_hours"]) + max(
+                (ends_at - starts_at).total_seconds() / 3600,
+                0,
+            )
+        last_event_at = stats["last_event_at"]
+        if last_event_at is None or starts_at > last_event_at:
+            stats["last_event_title"] = event_title
+            stats["last_event_at"] = starts_at
+
+    for stats in stats_by_volunteer.values():
+        stats["volunteered_hours"] = round(float(stats["volunteered_hours"]), 1)
+
+    return stats_by_volunteer
+
+
+def _apply_volunteer_stats(
+    volunteer_read: VolunteerRead, stats: dict[str, object]
+) -> VolunteerRead:
+    volunteer_read.assignment_count = int(stats["assignment_count"])
+    volunteer_read.volunteered_hours = float(stats["volunteered_hours"])
+    volunteer_read.last_event_title = (
+        stats["last_event_title"]
+        if isinstance(stats["last_event_title"], str)
+        else None
+    )
+    volunteer_read.last_event_at = stats["last_event_at"]
+    return volunteer_read
 
 
 def _parse_volunteer_id(volunteer_id: str) -> uuid.UUID:
@@ -108,8 +177,12 @@ def _build_volunteer_detail(db: Session, volunteer: Volunteer) -> VolunteerDetai
         else:
             available_groups.append(summary)
 
+    volunteer_stats = _get_volunteer_stats(db, [volunteer.id])[volunteer.id]
+
     return VolunteerDetailRead(
-        volunteer=VolunteerRead.model_validate(volunteer),
+        volunteer=_apply_volunteer_stats(
+            VolunteerRead.model_validate(volunteer), volunteer_stats
+        ),
         associated_groups=associated_groups,
         available_groups=available_groups,
     )
@@ -184,40 +257,7 @@ def list_volunteers(
         select(Volunteer).order_by(Volunteer.created_at.desc())
     ).all()
     volunteer_ids = [volunteer.id for volunteer in volunteers]
-    assignment_stats: dict[uuid.UUID, dict[str, object]] = {
-        volunteer_id: {
-            "assignment_count": 0,
-            "volunteered_hours": 0.0,
-            "last_event_title": None,
-            "last_event_at": None,
-        }
-        for volunteer_id in volunteer_ids
-    }
-
-    if volunteer_ids:
-        assignment_rows = db.execute(
-            select(
-                EventAssignment.volunteer_id,
-                Event.title,
-                Event.starts_at,
-                Event.ends_at,
-            )
-            .join(Event, Event.id == EventAssignment.event_id)
-            .where(EventAssignment.volunteer_id.in_(volunteer_ids))
-        ).all()
-
-        for volunteer_id, event_title, starts_at, ends_at in assignment_rows:
-            stats = assignment_stats[volunteer_id]
-            stats["assignment_count"] = int(stats["assignment_count"]) + 1
-            stats["volunteered_hours"] = round(
-                float(stats["volunteered_hours"])
-                + max((ends_at - starts_at).total_seconds() / 3600, 0),
-                1,
-            )
-            last_event_at = stats["last_event_at"]
-            if last_event_at is None or starts_at > last_event_at:
-                stats["last_event_title"] = event_title
-                stats["last_event_at"] = starts_at
+    assignment_stats = _get_volunteer_stats(db, volunteer_ids)
 
     result: list[VolunteerRead] = []
     for volunteer in volunteers:
@@ -230,16 +270,9 @@ def list_volunteers(
                 "last_event_at": None,
             },
         )
-        volunteer_read = VolunteerRead.model_validate(volunteer)
-        volunteer_read.assignment_count = int(stats["assignment_count"])
-        volunteer_read.volunteered_hours = float(stats["volunteered_hours"])
-        volunteer_read.last_event_title = (
-            stats["last_event_title"]
-            if isinstance(stats["last_event_title"], str)
-            else None
+        result.append(
+            _apply_volunteer_stats(VolunteerRead.model_validate(volunteer), stats)
         )
-        volunteer_read.last_event_at = stats["last_event_at"]
-        result.append(volunteer_read)
 
     return result
 

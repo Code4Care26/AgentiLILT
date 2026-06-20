@@ -78,7 +78,6 @@ const totalHours = computed(() =>
     .filter((event) => event.status === 'completed')
     .reduce((sum, event) => sum + event.duration_hours, 0),
 )
-const totalAssignments = computed(() => volunteers.value.reduce((sum, volunteer) => sum + volunteer.assignment_count, 0))
 const completedEventsCount = computed(() => events.value.filter((event) => event.status === 'completed').length)
 const openEventsCount = computed(() => events.value.filter((event) => event.status === 'open').length)
 const averageHours = computed(() => {
@@ -90,7 +89,7 @@ const averageHours = computed(() => {
 
 const shareText = computed(() => (
   `Il programma volontari LILT ha gia raccolto ${formatHours(totalHours.value)} ore di volontariato, `
-  + `${activeVolunteers.value.length} volontari attivi, ${totalAssignments.value} partecipazioni `
+  + `${activeVolunteers.value.length} volontari attivi, ${formatHours(totalVolunteerHours.value)} ore di lavoro complessive `
   + `e ${completedEventsCount.value} eventi completati. Ogni ora donata aiuta a portare prevenzione e cura piu vicino alle persone.`
 ))
 
@@ -332,8 +331,8 @@ onMounted(() => {
           <div class="metric">{{ activeVolunteers.length }}</div>
         </article>
         <article class="stat-card report-stat-card">
-          <div class="muted">Partecipazioni</div>
-          <div class="metric">{{ totalAssignments }}</div>
+          <div class="muted">Ore di lavoro complessive</div>
+          <div class="metric">{{ formatHours(totalVolunteerHours) }}</div>
         </article>
         <article class="stat-card report-stat-card">
           <div class="muted">Media ore attivi</div>
