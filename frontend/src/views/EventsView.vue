@@ -408,13 +408,13 @@ onMounted(() => {
 
           <div class="meta-row">
             <label class="meta-field">
-              <input v-model="form.date" type="date" lang="it-IT" required />
+              <input v-model="form.date" type="date" lang="en-GB" required />
             </label>
             <label class="meta-field">
-              <input v-model="form.start_time" type="time" lang="it-IT" step="60" required />
+              <input v-model="form.start_time" type="time" lang="en-GB" step="60" required />
             </label>
             <label class="meta-field">
-              <input v-model="form.end_time" type="time" lang="it-IT" step="60" required />
+              <input v-model="form.end_time" type="time" lang="en-GB" step="60" required />
             </label>
             <label class="meta-field meta-field--grow">
               <input v-model="form.location" type="text" placeholder="Luogo" required />

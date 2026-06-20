@@ -5,6 +5,7 @@ import MessagesView from '../views/MessagesView.vue'
 import EventsView from '../views/EventsView.vue'
 import EventDetailView from '../views/EventDetailView.vue'
 import VolunteersView from '../views/VolunteersView.vue'
+import ProgramView from '../views/ProgramView.vue'
 import ReportsView from '../views/ReportsView.vue'
 import ReplyView from '../views/ReplyView.vue'
 import NotFoundView from '../views/NotFoundView.vue'
@@ -36,6 +37,11 @@ const router = createRouter({
         {
             path: '/volunteers',
             component: VolunteersView,
+            meta: { requiresAuth: true },
+        },
+        {
+            path: '/program',
+            component: ProgramView,
             meta: { requiresAuth: true },
         },
         {
