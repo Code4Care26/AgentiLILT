@@ -233,7 +233,11 @@ const participationStatusMeta = (status: VolunteerGroupSummary['participation_st
 
 const formatDate = (value: string): string => {
   const date = new Date(value)
-  return new Intl.DateTimeFormat('it-IT', { dateStyle: 'medium' }).format(date)
+  return new Intl.DateTimeFormat('it-IT', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).format(date)
 }
 
 const formatHours = (value: number): string => {
@@ -301,22 +305,21 @@ const clearFilters = () => {
 const formatDateTime = (value: string): string => {
   const date = new Date(value)
   return new Intl.DateTimeFormat('it-IT', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
   }).format(date)
 }
 
 const formatTime = (value: string): string => {
-  return new Date(value).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })
+  return new Date(value).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', hour12: false })
 }
 
 const fillInviteTemplate = (template: string, volunteer: Volunteer, event: VolunteerGroupSummary, link = ''): string => {
-  const date = new Date(event.starts_at).toLocaleDateString('it-IT', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  })
+  const date = formatDate(event.starts_at)
   return template
     .replace(/{nome}/g, volunteer.full_name.split(' ')[0])
     .replace(/{cognome}/g, volunteer.full_name.split(' ').slice(1).join(' '))
