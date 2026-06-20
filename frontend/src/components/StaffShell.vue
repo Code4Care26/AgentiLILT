@@ -15,6 +15,7 @@ const currentPath = computed(() => route.fullPath)
 const navItems = [
   { to: '/events', label: 'Eventi', icon: 'calendar' },
   { to: '/volunteers', label: 'Volontari', icon: 'users' },
+  { to: '/program', label: 'Programma', icon: 'program' },
   { to: '/reports', label: 'Report ore', icon: 'chart' },
   { to: '/messages', label: 'WhatsApp', icon: 'message' },
 ]
@@ -56,6 +57,10 @@ const logout = () => {
               <template v-else-if="item.icon === 'chart'">
                 <path d="M3 3v18h18" />
                 <path d="M7 15l3-4 3 2 4-6" />
+              </template>
+              <template v-else-if="item.icon === 'program'">
+                <rect x="3" y="5" width="18" height="16" rx="2" />
+                <path d="M8 3v4M16 3v4M3 11h18M8 15h2M14 15h2" />
               </template>
               <template v-else>
                 <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
