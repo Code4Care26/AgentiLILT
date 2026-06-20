@@ -830,6 +830,7 @@ onMounted(async () => {
                 <div class="invitation-state-control" @click.stop>
                   <span :class="['pill', stateMeta[row.state].pill]">{{ stateMeta[row.state].label }}</span>
                   <button
+                    v-if="row.state !== 'staffed'"
                     class="state-menu-button"
                     type="button"
                     aria-label="Cambia stato candidatura"
@@ -842,7 +843,7 @@ onMounted(async () => {
                     </svg>
                   </button>
                   <div
-                    v-if="openInvitationMenuId === row.invitation.id"
+                    v-if="row.state !== 'staffed' && openInvitationMenuId === row.invitation.id"
                     class="state-menu"
                     role="menu"
                   >
