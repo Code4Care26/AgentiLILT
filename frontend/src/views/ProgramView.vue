@@ -216,7 +216,6 @@ onMounted(() => {
               </td>
               <td class="program-slot-cell">
                 <div v-for="event in eventsFor(day, 'morning')" :key="event.id" class="program-volunteers">
-                  <strong>{{ event.title }}</strong>
                   <span v-for="volunteer in event.volunteers" :key="volunteer.id">{{ volunteer.full_name }}</span>
                 </div>
               </td>
@@ -230,7 +229,6 @@ onMounted(() => {
               </td>
               <td class="program-slot-cell">
                 <div v-for="event in eventsFor(day, 'afternoon')" :key="event.id" class="program-volunteers">
-                  <strong>{{ event.title }}</strong>
                   <span v-for="volunteer in event.volunteers" :key="volunteer.id">{{ volunteer.full_name }}</span>
                 </div>
               </td>
