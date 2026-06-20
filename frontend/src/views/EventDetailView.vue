@@ -40,6 +40,9 @@ type InvitationRead = {
   response_url: string
 }
 
+type InvitationResponse = InvitationRead['response']
+type EditableInvitationResponse = Extract<InvitationResponse, 'accepted' | 'declined'>
+
 type FinalVolunteer = {
   id: string
   event_id: string
@@ -88,6 +91,8 @@ const isLoadingEvent = ref(false)
 const isLoadingInvitations = ref(false)
 const isLoadingVolunteers = ref(false)
 const isStaffing = ref(false)
+const updatingInvitationId = ref<string | null>(null)
+const openInvitationMenuId = ref<string | null>(null)
 
 const eventError = ref('')
 const tableError = ref('')
@@ -107,6 +112,11 @@ const stateMeta: Record<VolunteerState, { label: string; pill: string }> = {
   unavailable: { label: 'Non disponibile', pill: 'pill--danger' },
   staffed: { label: 'In staff', pill: 'pill--accent' },
 }
+
+const invitationStatusOptions: { response: EditableInvitationResponse; label: string }[] = [
+  { response: 'accepted', label: 'Confermato' },
+  { response: 'declined', label: 'Non disponibile' },
+]
 
 const formatDate = (value: string) =>
   new Date(value).toLocaleDateString('it-IT', {
@@ -257,6 +267,56 @@ const unstaffSelected = async () => {
   if (ok) tableSuccess.value = 'Volontari rimossi dallo staff.'
 }
 
+const invitationStatusOptionsFor = (row: VolunteerRow) =>
+  invitationStatusOptions.filter((option) => option.response !== row.invitation.response)
+
+const toggleInvitationMenu = (invitationId: string) => {
+  openInvitationMenuId.value = openInvitationMenuId.value === invitationId ? null : invitationId
+}
+
+const closeInvitationMenu = () => {
+  openInvitationMenuId.value = null
+}
+
+const updateInvitationStatus = async (row: VolunteerRow, response: EditableInvitationResponse) => {
+  if (row.invitation.response === response || updatingInvitationId.value) return
+
+  updatingInvitationId.value = row.invitation.id
+  tableError.value = ''
+  tableSuccess.value = ''
+
+  try {
+    const result = await client.patch<InvitationRead>(`/events/${eventId}/invitations/${row.invitation.id}`, {
+      response,
+    })
+    invitations.value = invitations.value.map((invitation) => (
+      invitation.id === row.invitation.id ? result.data : invitation
+    ))
+
+    if (response === 'declined') {
+      const nextStaff = new Set(finalVolunteerIds.value)
+      nextStaff.delete(row.volunteer.id)
+      finalVolunteerIds.value = nextStaff
+      const nextSelected = new Set(selectedIds.value)
+      nextSelected.delete(row.volunteer.id)
+      selectedIds.value = nextSelected
+    }
+
+    tableSuccess.value = response === 'accepted'
+      ? 'Candidatura confermata.'
+      : 'Candidatura segnata come non disponibile.'
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      tableError.value = error.response?.data?.detail ?? 'Errore aggiornamento stato candidatura'
+    } else {
+      tableError.value = 'Errore aggiornamento stato candidatura'
+    }
+  } finally {
+    updatingInvitationId.value = null
+    closeInvitationMenu()
+  }
+}
+
 const colors = ['#5e5ce6', '#3fa66a', '#d64545', '#ffb020', '#7c6df2', '#17a2b8', '#ff6bcb', '#00c2ff']
 
 const fireConfettiCannon = (originX: number) => {
@@ -293,6 +353,7 @@ const triggerConfetti = () => {
 }
 
 onBeforeUnmount(() => {
+  window.removeEventListener('click', closeInvitationMenu)
   confetti.reset()
 })
 
@@ -638,6 +699,7 @@ const formatDateTimeFull = (value: string) =>
 const formatPhoneList = (phones: string[] | null) => phones?.join(', ') ?? ''
 
 onMounted(async () => {
+  window.addEventListener('click', closeInvitationMenu)
   await Promise.all([
     loadEvent(),
     loadInvitations(),
@@ -700,7 +762,7 @@ onMounted(async () => {
     <div v-if="event" class="detail-layout">
       <!-- Main column: volunteers table -->
       <div class="detail-main">
-        <section class="surface-panel">
+        <section class="surface-panel volunteer-panel">
           <div class="panel-header">
             <div class="title-with-stats">
               <span class="section-title">Volontari</span>
@@ -745,7 +807,10 @@ onMounted(async () => {
               v-for="row in rows"
               :key="row.volunteer.id"
               class="vol-trow"
-              :class="{ selected: selectedIds.has(row.volunteer.id) }"
+              :class="{
+                selected: selectedIds.has(row.volunteer.id),
+                'menu-open': openInvitationMenuId === row.invitation.id,
+              }"
             >
               <span class="vol-check">
                 <input
@@ -762,7 +827,37 @@ onMounted(async () => {
                 </span>
               </div>
               <div class="vol-col-state">
-                <span :class="['pill', stateMeta[row.state].pill]">{{ stateMeta[row.state].label }}</span>
+                <div class="invitation-state-control" @click.stop>
+                  <span :class="['pill', stateMeta[row.state].pill]">{{ stateMeta[row.state].label }}</span>
+                  <button
+                    class="state-menu-button"
+                    type="button"
+                    aria-label="Cambia stato candidatura"
+                    :aria-expanded="openInvitationMenuId === row.invitation.id"
+                    :disabled="updatingInvitationId === row.invitation.id"
+                    @click.stop.prevent="toggleInvitationMenu(row.invitation.id)"
+                  >
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                      <path d="M4 6l4 4 4-4" />
+                    </svg>
+                  </button>
+                  <div
+                    v-if="openInvitationMenuId === row.invitation.id"
+                    class="state-menu"
+                    role="menu"
+                  >
+                    <button
+                      v-for="option in invitationStatusOptionsFor(row)"
+                      :key="option.response"
+                      type="button"
+                      role="menuitem"
+                      :disabled="updatingInvitationId === row.invitation.id"
+                      @click.stop.prevent="updateInvitationStatus(row, option.response)"
+                    >
+                      {{ option.label }}
+                    </button>
+                  </div>
+                </div>
               </div>
             </label>
           </div>
@@ -1109,3 +1204,106 @@ onMounted(async () => {
     </transition>
   </StaffShell>
 </template>
+
+<style scoped>
+.volunteer-panel {
+  overflow: visible;
+  position: relative;
+  z-index: 5;
+}
+
+.vol-trow {
+  position: relative;
+}
+
+.vol-trow.menu-open {
+  z-index: 30;
+}
+
+.vol-table--flush {
+  overflow: visible;
+}
+
+.vol-col-state {
+  overflow: visible;
+}
+
+.invitation-state-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.state-menu-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid rgba(214, 69, 69, 0.25);
+  border-radius: 999px;
+  background: rgba(214, 69, 69, 0.08);
+  color: #c0392b;
+  cursor: pointer;
+}
+
+.state-menu-button:hover:not(:disabled),
+.state-menu-button[aria-expanded='true'] {
+  background: rgba(214, 69, 69, 0.14);
+  border-color: rgba(214, 69, 69, 0.38);
+}
+
+.state-menu-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.state-menu-button svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.state-menu {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  right: 0;
+  z-index: 1000;
+  min-width: 170px;
+  padding: 0.25rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  box-shadow: var(--shadow-pop);
+}
+
+.state-menu button {
+  display: flex;
+  width: 100%;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  padding: 0.45rem 0.55rem;
+  text-align: left;
+  font: inherit;
+  font-size: 0.84rem;
+}
+
+.state-menu button:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+@media (max-width: 720px) {
+  .state-menu {
+    left: 0;
+    right: auto;
+  }
+}
+</style>
