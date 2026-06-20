@@ -51,6 +51,7 @@ type VolunteerGroupSummary = {
   starts_at: string
   ends_at: string
   status: string
+  participation_status: 'available' | 'staff' | null
   slots_needed: number
   selected_count: number
   is_assignable: boolean
@@ -191,14 +192,10 @@ const findHeaderIndex = (headers: string[], aliases: string[]): number => {
   return headers.findIndex((header) => aliases.includes(header))
 }
 
-const statusLabel = (status: string): string => {
-  const labels: Record<string, string> = {
-    draft: 'Bozza',
-    open: 'Aperto',
-    closed: 'Chiuso',
-    completed: 'Completato',
-  }
-  return labels[status] ?? status
+const participationStatusMeta = (status: VolunteerGroupSummary['participation_status']) => {
+  if (status === 'staff') return { label: 'In staff', className: 'pill--staffed' }
+  if (status === 'available') return { label: 'Disponibile', className: 'pill--available' }
+  return { label: '', className: '' }
 }
 
 const formatDate = (value: string): string => {
@@ -453,9 +450,9 @@ const assignGroupToVolunteer = async () => {
     selectedGroupEventId.value = firstAssignableGroupId(response.data.available_groups)
   } catch (error) {
     if (axios.isAxiosError(error)) {
-      volunteerDetailError.value = error.response?.data?.detail ?? 'Impossibile associare il gruppo selezionato'
+      volunteerDetailError.value = error.response?.data?.detail ?? 'Impossibile associare l\'evento selezionato'
     } else {
-      volunteerDetailError.value = 'Impossibile associare il gruppo selezionato'
+      volunteerDetailError.value = 'Impossibile associare l\'evento selezionato'
     }
   } finally {
     isAssigningGroup.value = false
@@ -837,7 +834,7 @@ onMounted(() => {
 
             <section class="contact-card">
               <div class="section-header">
-                <strong>Gruppi associati</strong>
+                <strong>Eventi associati</strong>
                 <span class="muted">{{ selectedVolunteerDetail.associated_groups.length }}</span>
               </div>
 
@@ -847,20 +844,26 @@ onMounted(() => {
                     <strong>{{ group.title }}</strong>
                     <p class="muted">{{ group.location }} • {{ formatDateTime(group.starts_at) }}</p>
                   </div>
-                  <span class="pill">{{ statusLabel(group.status) }}</span>
+                  <span
+                    v-if="group.participation_status"
+                    class="pill"
+                    :class="participationStatusMeta(group.participation_status).className"
+                  >
+                    {{ participationStatusMeta(group.participation_status).label }}
+                  </span>
                 </li>
               </ul>
-              <p v-else class="muted">Nessun gruppo associato.</p>
+              <p v-else class="muted">Nessun evento associato.</p>
             </section>
 
             <section class="contact-card">
-              <strong>Associa a un gruppo</strong>
+              <strong>Associa a un evento</strong>
               <div class="assign-row">
                 <select
                   v-model="selectedGroupEventId"
                   :disabled="selectedVolunteerDetail.available_groups.length === 0 || isAssigningGroup"
                 >
-                  <option value="" disabled>Seleziona gruppo</option>
+                  <option value="" disabled>Seleziona evento</option>
                   <option
                     v-for="group in selectedVolunteerDetail.available_groups"
                     :key="group.event_id"
@@ -876,11 +879,11 @@ onMounted(() => {
                   :disabled="!canAssignSelectedGroup"
                   @click="assignGroupToVolunteer"
                 >
-                  {{ isAssigningGroup ? 'Associazione...' : 'Associa gruppo' }}
+                  {{ isAssigningGroup ? 'Associazione...' : 'Associa evento' }}
                 </button>
               </div>
               <p v-if="selectedVolunteerDetail.available_groups.length === 0" class="muted">
-                Non ci sono gruppi disponibili per questo contatto.
+                Non ci sono eventi disponibili per questo contatto.
               </p>
             </section>
           </template>
@@ -1197,6 +1200,18 @@ onMounted(() => {
   color: var(--accent);
   cursor: pointer;
   padding: 0;
+}
+
+.pill--available {
+  background: rgba(255, 176, 32, 0.14);
+  color: #9a6300;
+  border-color: rgba(255, 176, 32, 0.34);
+}
+
+.pill--staffed {
+  background: rgba(63, 166, 106, 0.1);
+  color: #2d7a4f;
+  border-color: rgba(63, 166, 106, 0.25);
 }
 
 .preview-actions {

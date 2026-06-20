@@ -1,13 +1,16 @@
 import uuid
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_staff
+from app.core.config import settings
 from app.core.database import get_db
 from app.models.event import Event
 from app.models.event_assignment import EventAssignment
+from app.models.invitation import Invitation, InvitationResponse
 from app.models.staff_user import StaffUser
 from app.models.volunteer import Volunteer
 from app.schemas.volunteer import (
@@ -49,21 +52,25 @@ def _build_volunteer_detail(db: Session, volunteer: Volunteer) -> VolunteerDetai
     selected_counts = {
         event_id: count
         for event_id, count in db.execute(
-            select(EventAssignment.event_id, func.count(EventAssignment.id)).group_by(
-                EventAssignment.event_id
-            )
+            select(Invitation.event_id, func.count(Invitation.id))
+            .where(Invitation.is_staffed.is_(True))
+            .group_by(Invitation.event_id)
         ).all()
     }
 
-    associated_event_ids = set(
-        db.scalars(
-            select(EventAssignment.event_id).where(
-                EventAssignment.volunteer_id == volunteer.id
-            )
-        ).all()
-    )
+    associated_invitations = db.scalars(
+        select(Invitation).where(
+            Invitation.volunteer_id == volunteer.id,
+            (Invitation.response == InvitationResponse.accepted)
+            | (Invitation.is_staffed.is_(True)),
+        )
+    ).all()
+    associated_status_by_event_id = {
+        invitation.event_id: "staff" if invitation.is_staffed else "available"
+        for invitation in associated_invitations
+    }
     associated_events = [
-        event for event in all_events if event.id in associated_event_ids
+        event for event in all_events if event.id in associated_status_by_event_id
     ]
 
     associated_groups: list[VolunteerGroupSummary] = []
@@ -90,12 +97,13 @@ def _build_volunteer_detail(db: Session, volunteer: Volunteer) -> VolunteerDetai
             starts_at=event.starts_at,
             ends_at=event.ends_at,
             status=event.status.value,
+            participation_status=associated_status_by_event_id.get(event.id),
             slots_needed=event.slots_needed,
             selected_count=selected_count,
             is_assignable=unavailable_reason is None,
             unavailable_reason=unavailable_reason,
         )
-        if event.id in associated_event_ids:
+        if event.id in associated_status_by_event_id:
             associated_groups.append(summary)
         else:
             available_groups.append(summary)
@@ -274,31 +282,37 @@ def assign_group_to_volunteer(
             status_code=status.HTTP_404_NOT_FOUND, detail="Event not found"
         )
 
-    existing_selection = db.scalar(
-        select(EventAssignment).where(
-            EventAssignment.event_id == event.id,
-            EventAssignment.volunteer_id == volunteer.id,
+    existing_invitation = db.scalar(
+        select(Invitation).where(
+            Invitation.event_id == event.id,
+            Invitation.volunteer_id == volunteer.id,
         )
     )
-    if existing_selection:
+    if existing_invitation and (
+        existing_invitation.response == InvitationResponse.accepted
+        or existing_invitation.is_staffed
+    ):
         return _build_volunteer_detail(db, volunteer)
 
     selected_count = db.scalar(
-        select(func.count(EventAssignment.id)).where(
-            EventAssignment.event_id == event.id
+        select(func.count(Invitation.id)).where(
+            Invitation.event_id == event.id,
+            Invitation.is_staffed.is_(True),
         )
     )
     if (selected_count or 0) >= event.slots_needed:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="The selected group is already full",
+            detail="L'evento selezionato e gia pieno",
         )
 
     conflicting_event = db.scalar(
         select(Event)
-        .join(EventAssignment, EventAssignment.event_id == Event.id)
+        .join(Invitation, Invitation.event_id == Event.id)
         .where(
-            EventAssignment.volunteer_id == volunteer.id,
+            Invitation.volunteer_id == volunteer.id,
+            (Invitation.response == InvitationResponse.accepted)
+            | (Invitation.is_staffed.is_(True)),
             Event.id != event.id,
             Event.starts_at < event.ends_at,
             Event.ends_at > event.starts_at,
@@ -307,11 +321,25 @@ def assign_group_to_volunteer(
     if conflicting_event:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Volunteer is already assigned to another event in the same time slot",
+            detail="Il contatto e gia associato a un altro evento nello stesso orario",
         )
 
-    selection = EventAssignment(event_id=event.id, volunteer_id=volunteer.id)
-    db.add(selection)
+    if existing_invitation:
+        existing_invitation.response = InvitationResponse.accepted
+        existing_invitation.is_staffed = False
+        existing_invitation.responded_at = datetime.now(UTC)
+        db.add(existing_invitation)
+    else:
+        invitation = Invitation(
+            event_id=event.id,
+            volunteer_id=volunteer.id,
+            token_nonce=uuid.uuid4().hex,
+            response=InvitationResponse.accepted,
+            responded_at=datetime.now(UTC),
+            expires_at=datetime.now(UTC)
+            + timedelta(hours=settings.invitation_token_ttl_hours),
+        )
+        db.add(invitation)
     db.commit()
 
     return _build_volunteer_detail(db, volunteer)
