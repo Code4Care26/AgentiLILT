@@ -1,12 +1,12 @@
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_staff
 from app.core.database import get_db
-from app.models.event import Event
+from app.models.event import Event, EventStatus
 from app.models.invitation import Invitation, InvitationResponse
 from app.models.message_log import MessageLog
 from app.models.staff_user import StaffUser
@@ -83,6 +83,25 @@ def get_event(
     parsed_event_id = _parse_event_id(event_id)
     event = _get_event_or_404(db, parsed_event_id)
     return EventRead.model_validate(event)
+
+
+@router.delete("/{event_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_event(
+    event_id: str,
+    db: Session = Depends(get_db),
+    _: StaffUser = Depends(get_current_staff),
+) -> Response:
+    parsed_event_id = _parse_event_id(event_id)
+    event = _get_event_or_404(db, parsed_event_id)
+    if event.status != EventStatus.draft:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only draft events can be deleted.",
+        )
+
+    db.delete(event)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/{event_id}/messages", response_model=list[MessageLogRead])

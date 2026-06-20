@@ -43,6 +43,7 @@ type EventCreateRequest = {
 const events = ref<EventSummary[]>([])
 const isLoading = ref(false)
 const isSubmitting = ref(false)
+const deletingEventId = ref<string | null>(null)
 const isModalOpen = ref(false)
 const errorMessage = ref('')
 const successMessage = ref('')
@@ -217,6 +218,30 @@ const createEvent = async () => {
   }
 }
 
+const deleteDraftEvent = async (event: EventSummary) => {
+  if (event.status !== 'draft' || deletingEventId.value) return
+  const confirmed = window.confirm(`Eliminare l'evento "${event.title}"?`)
+  if (!confirmed) return
+
+  deletingEventId.value = event.id
+  errorMessage.value = ''
+  successMessage.value = ''
+
+  try {
+    await client.delete(`/events/${event.id}`)
+    events.value = events.value.filter((item) => item.id !== event.id)
+    successMessage.value = 'Evento eliminato con successo'
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      errorMessage.value = error.response?.data?.detail ?? 'Impossibile eliminare l\'evento'
+    } else {
+      errorMessage.value = 'Impossibile eliminare l\'evento'
+    }
+  } finally {
+    deletingEventId.value = null
+  }
+}
+
 onMounted(() => {
   void loadEvents()
 })
@@ -275,14 +300,18 @@ onMounted(() => {
         <span>Luogo</span>
         <span class="ev-col-center">Posti</span>
         <span class="ev-col-state">Stato</span>
+        <span class="ev-col-actions">Azioni</span>
       </div>
 
-      <button
+      <div
         v-for="event in filteredEvents"
         :key="event.id"
         class="event-trow"
-        type="button"
+        role="button"
+        tabindex="0"
         @click="router.push(`/events/${event.id}`)"
+        @keydown.enter="router.push(`/events/${event.id}`)"
+        @keydown.space.prevent="router.push(`/events/${event.id}`)"
       >
         <span class="ev-identity">
           <strong>{{ event.title }}</strong>
@@ -298,7 +327,20 @@ onMounted(() => {
         <span class="ev-col-state">
           <span class="pill" :class="`status-${event.status}`">{{ statusLabelMap[event.status] ?? event.status }}</span>
         </span>
-      </button>
+        <span class="ev-col-actions">
+          <button
+            v-if="event.status === 'draft'"
+            class="link-danger"
+            type="button"
+            :disabled="deletingEventId === event.id"
+            @click.stop="deleteDraftEvent(event)"
+            @keydown.enter.stop
+            @keydown.space.stop
+          >
+            {{ deletingEventId === event.id ? 'Elimino...' : 'Elimina' }}
+          </button>
+        </span>
+      </div>
     </div>
 
     <div v-else class="empty-state">
@@ -390,3 +432,42 @@ onMounted(() => {
     </div>
   </StaffShell>
 </template>
+
+<style scoped>
+.event-thead,
+.event-trow {
+  grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.1fr) 70px 130px 86px;
+}
+
+.ev-col-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.link-danger {
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+  padding: 0;
+}
+
+.ev-col-actions .link-danger:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+@media (max-width: 900px) {
+  .event-trow {
+    grid-template-areas:
+      'identity state'
+      'meta meta'
+      'actions actions';
+  }
+
+  .ev-col-actions {
+    grid-area: actions;
+    justify-content: flex-start;
+  }
+}
+</style>
