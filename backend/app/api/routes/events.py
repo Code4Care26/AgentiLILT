@@ -1,4 +1,5 @@
 import uuid
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import func, select
@@ -38,6 +39,22 @@ def _get_event_or_404(db: Session, event_id: uuid.UUID) -> Event:
     return event
 
 
+def _complete_past_open_events(db: Session) -> None:
+    past_open_events = db.scalars(
+        select(Event).where(
+            Event.status == EventStatus.open,
+            Event.ends_at < datetime.now(UTC),
+        )
+    ).all()
+    if not past_open_events:
+        return
+
+    for event in past_open_events:
+        event.status = EventStatus.completed
+        db.add(event)
+    db.commit()
+
+
 @router.post("", response_model=EventRead, status_code=status.HTTP_201_CREATED)
 def create_event(
     payload: EventCreate,
@@ -70,6 +87,7 @@ def list_events(
     db: Session = Depends(get_db),
     _: StaffUser = Depends(get_current_staff),
 ) -> list[EventRead]:
+    _complete_past_open_events(db)
     events = db.scalars(select(Event).order_by(Event.starts_at.desc())).all()
     return [EventRead.model_validate(e) for e in events]
 
@@ -81,6 +99,7 @@ def get_event(
     _: StaffUser = Depends(get_current_staff),
 ) -> EventRead:
     parsed_event_id = _parse_event_id(event_id)
+    _complete_past_open_events(db)
     event = _get_event_or_404(db, parsed_event_id)
     return EventRead.model_validate(event)
 
@@ -93,6 +112,7 @@ def update_event_status(
     _: StaffUser = Depends(get_current_staff),
 ) -> EventRead:
     parsed_event_id = _parse_event_id(event_id)
+    _complete_past_open_events(db)
     event = _get_event_or_404(db, parsed_event_id)
     if payload.status != EventStatus.open:
         raise HTTPException(
@@ -134,6 +154,7 @@ def delete_event(
     _: StaffUser = Depends(get_current_staff),
 ) -> Response:
     parsed_event_id = _parse_event_id(event_id)
+    _complete_past_open_events(db)
     event = _get_event_or_404(db, parsed_event_id)
     if event.status != EventStatus.draft:
         raise HTTPException(
@@ -153,6 +174,7 @@ def list_event_messages(
     _: StaffUser = Depends(get_current_staff),
 ) -> list[MessageLogRead]:
     parsed_event_id = _parse_event_id(event_id)
+    _complete_past_open_events(db)
     event = _get_event_or_404(db, parsed_event_id)
     messages = db.scalars(
         select(MessageLog)
@@ -173,6 +195,7 @@ def list_event_final_volunteers(
     _: StaffUser = Depends(get_current_staff),
 ) -> list[EventFinalVolunteerRead]:
     parsed_event_id = _parse_event_id(event_id)
+    _complete_past_open_events(db)
     event = _get_event_or_404(db, parsed_event_id)
     staffed = db.scalars(
         select(Invitation)
@@ -199,6 +222,7 @@ def update_event_final_volunteers(
     _: StaffUser = Depends(get_current_staff),
 ) -> list[EventFinalVolunteerRead]:
     parsed_event_id = _parse_event_id(event_id)
+    _complete_past_open_events(db)
     event = _get_event_or_404(db, parsed_event_id)
 
     unique_volunteer_ids = list(dict.fromkeys(payload.volunteer_ids))
