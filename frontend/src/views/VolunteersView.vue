@@ -512,9 +512,9 @@ const inviteVolunteerToEvent = async () => {
       event_id: selectedEvent.event_id,
       event_name: selectedEvent.title,
       kind: 'invitation',
-      messages: [{
+      message: fillInviteTemplate(DEFAULT_INVITE_TEMPLATE, detail.volunteer, selectedEvent, invitation.response_url),
+      recipients: [{
         to: detail.volunteer.phone_e164,
-        message: fillInviteTemplate(DEFAULT_INVITE_TEMPLATE, detail.volunteer, selectedEvent, invitation.response_url),
         volunteer_id: detail.volunteer.id,
         recipient_name: detail.volunteer.full_name,
       }],

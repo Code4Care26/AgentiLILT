@@ -1,20 +1,25 @@
+import uuid
 from typing import Any
 
 from pydantic import BaseModel, Field
 
 
-class WhatsAppMessageCreate(BaseModel):
+class WhatsAppRecipientInfo(BaseModel):
     to: str = Field(min_length=8, max_length=32)
+    volunteer_id: uuid.UUID
+    recipient_name: str = Field(min_length=1, max_length=255)
+
+
+class WhatsAppMessageCreate(WhatsAppRecipientInfo):
     message: str = Field(min_length=1, max_length=4096)
-    volunteer_id: str | None = None
-    recipient_name: str | None = None
 
 
-class WhatsAppMessagesCreate(BaseModel):
+class WhatsAppBulkMessagesCreate(BaseModel):
     event_id: str | None = None
     event_name: str | None = None
     kind: str = "custom"
-    messages: list[WhatsAppMessageCreate] = Field(min_length=1, max_length=500)
+    message: str = Field(min_length=1, max_length=4096)
+    recipients: list[WhatsAppRecipientInfo] = Field(min_length=1, max_length=500)
 
 
 class MetaWhatsAppTextPayload(BaseModel):

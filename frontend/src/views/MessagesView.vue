@@ -29,7 +29,7 @@ type WhatsAppMessagesResponse = {
 }
 
 type WhatsAppRecipient = {
-  id: string | null
+  id: string
   name: string
   phone: string
 }
@@ -213,7 +213,7 @@ const submit = async () => {
         phone: form.phone,
       }]
 
-    if (recipients.length === 0 || recipients.some((recipient) => !recipient.phone)) {
+    if (recipients.length === 0 || recipients.some((recipient) => !recipient.id || !recipient.name || !recipient.phone)) {
       errorMessage.value = form.recipient_type === 'event'
         ? 'Nessun volontario associato a questo evento'
         : 'Seleziona un destinatario'
@@ -226,9 +226,9 @@ const submit = async () => {
         event_id: form.recipient_type === 'event' ? form.selected_recipient_id : null,
         event_name: form.recipient_type === 'event' ? form.recipient_name : null,
         kind: 'custom',
-        messages: recipients.map((recipient) => ({
+        message: form.message,
+        recipients: recipients.map((recipient) => ({
           to: recipient.phone,
-          message: form.message,
           volunteer_id: recipient.id,
           recipient_name: recipient.name,
         })),

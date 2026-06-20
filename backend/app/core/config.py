@@ -26,8 +26,8 @@ class Settings(BaseSettings):
     invitation_token_salt: str = "volunteer-invitation"
     invitation_token_ttl_hours: int = 24 * 7
 
-    whatsapp_phone_number_id: str
-    whatsapp_access_token: str
+    whatsapp_phone_number_id: str = "no-number"
+    whatsapp_access_token: str = "no-token"
 
 
 @lru_cache(maxsize=1)

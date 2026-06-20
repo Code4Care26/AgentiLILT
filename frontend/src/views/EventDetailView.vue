@@ -520,38 +520,43 @@ const sendInvitations = async () => {
       if (!existing.has(inv.id)) invitations.value.unshift(inv)
     })
 
-    const invitationMessages = r.data.flatMap((inv) => {
+    const invitationPayloads = r.data.flatMap((inv) => {
       const vol = volunteerById(inv.volunteer_id)
       if (!vol) return []
       return [{
-        to: vol.phone_e164,
         message: fillTemplate(inviteTemplate.value, vol, inv.response_url),
-        volunteer_id: vol.id,
-        recipient_name: vol.full_name,
+        recipient: {
+          to: vol.phone_e164,
+          volunteer_id: vol.id,
+          recipient_name: vol.full_name,
+        },
       }]
     })
 
-    if (invitationMessages.length === 0) {
+    if (invitationPayloads.length === 0) {
       inviteError.value = 'Inviti creati, ma nessun numero WhatsApp valido trovato.'
       return
     }
 
-    const response = await client.post<WhatsAppMessagesResponse>('/whatsapp/messages', {
-      event_id: eventId,
-      event_name: event.value?.title ?? null,
-      kind: 'invitation',
-      messages: invitationMessages,
-    })
-    const sent = response.data.messages.filter((message) => message.received).length
+    const responses = await Promise.all(invitationPayloads.map((payload) =>
+      client.post<WhatsAppMessagesResponse>('/whatsapp/messages', {
+        event_id: eventId,
+        event_name: event.value?.title ?? null,
+        kind: 'invitation',
+        message: payload.message,
+        recipients: [payload.recipient],
+      }),
+    ))
+    const sent = responses.flatMap((response) => response.data.messages).filter((message) => message.received).length
     await loadMessages()
 
-    if (sent === invitationMessages.length) {
+    if (sent === invitationPayloads.length) {
       const invitationText = formatCount(r.data.length, 'invito creato', 'inviti creati')
       const messageText = formatCount(sent, 'messaggio WhatsApp inviato', 'messaggi WhatsApp inviati')
       tableSuccess.value = `${invitationText} · ${messageText}.`
       closeInvite()
     } else {
-      inviteError.value = `Inviti creati, ma WhatsApp ha inviato ${sent}/${invitationMessages.length} ${pluralize(sent, 'messaggio', 'messaggi')}.`
+      inviteError.value = `Inviti creati, ma WhatsApp ha inviato ${sent}/${invitationPayloads.length} ${pluralize(sent, 'messaggio', 'messaggi')}.`
     }
   } catch (error) {
     if (axios.isAxiosError(error)) {
@@ -622,21 +627,26 @@ const sendStaffMessage = async () => {
   if (msgRecipients.value.length === 0 || !staffTemplate.value.trim()) return
   isSendingMsg.value = true
   msgError.value = ''
-  const staffMessages = msgRecipients.value.map((vol) => ({
-    to: vol.phone_e164,
+  const staffMessagePayloads = msgRecipients.value.map((vol) => ({
     message: fillTemplate(staffTemplate.value, vol),
-    volunteer_id: vol.id,
-    recipient_name: vol.full_name,
+    recipient: {
+      to: vol.phone_e164,
+      volunteer_id: vol.id,
+      recipient_name: vol.full_name,
+    },
   }))
   let sent = 0
   try {
-    const response = await client.post<WhatsAppMessagesResponse>('/whatsapp/messages', {
-      event_id: eventId,
-      event_name: event.value?.title ?? null,
-      kind: 'staff',
-      messages: staffMessages,
-    })
-    sent = response.data.messages.filter((message) => message.received).length
+    const responses = await Promise.all(staffMessagePayloads.map((payload) =>
+      client.post<WhatsAppMessagesResponse>('/whatsapp/messages', {
+        event_id: eventId,
+        event_name: event.value?.title ?? null,
+        kind: 'staff',
+        message: payload.message,
+        recipients: [payload.recipient],
+      }),
+    ))
+    sent = responses.flatMap((response) => response.data.messages).filter((message) => message.received).length
   } catch {
     sent = 0
   }
