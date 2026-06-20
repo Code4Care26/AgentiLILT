@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import axios from 'axios'
 import { computed, onMounted, ref } from 'vue'
+import * as XLSX from 'xlsx'
 
 import client from '../api/client'
 import StaffShell from '../components/StaffShell.vue'
@@ -115,7 +116,52 @@ const eventsFor = (day: WeekDay, period: DayPeriod) =>
   })
 
 const formatTime = (value: string) =>
-  new Date(value).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })
+  new Date(value).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', hour12: false })
+
+const formatEventForExport = (event: ScheduleEvent) => (
+  `${event.title}\n${formatTime(event.starts_at)} - ${formatTime(event.ends_at)}\n${event.location}`
+)
+
+const formatVolunteersForExport = (event: ScheduleEvent) => (
+  event.volunteers.map((volunteer) => volunteer.full_name).join('\n')
+)
+
+const downloadWeeklyExcel = () => {
+  const rows = weekDays.value.map((day) => {
+    const morningEvents = eventsFor(day, 'morning')
+    const afternoonEvents = eventsFor(day, 'afternoon')
+
+    return [
+      `${day.label} ${day.shortLabel}`,
+      morningEvents.map(formatEventForExport).join('\n\n'),
+      morningEvents.map(formatVolunteersForExport).filter(Boolean).join('\n\n'),
+      afternoonEvents.map(formatEventForExport).join('\n\n'),
+      afternoonEvents.map(formatVolunteersForExport).filter(Boolean).join('\n\n'),
+    ]
+  })
+
+  const worksheet = XLSX.utils.aoa_to_sheet([
+    ['Giorno', 'Mattina', '', 'Pomeriggio', ''],
+    ['', 'Eventi', 'Volontario', 'Eventi', 'Volontario'],
+    ...rows,
+  ])
+  worksheet['!merges'] = [
+    { s: { r: 0, c: 0 }, e: { r: 1, c: 0 } },
+    { s: { r: 0, c: 1 }, e: { r: 0, c: 2 } },
+    { s: { r: 0, c: 3 }, e: { r: 0, c: 4 } },
+  ]
+  worksheet['!cols'] = [
+    { wch: 20 },
+    { wch: 34 },
+    { wch: 28 },
+    { wch: 34 },
+    { wch: 28 },
+  ]
+
+  const workbook = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(workbook, worksheet, 'Settimana')
+  XLSX.writeFile(workbook, `programma-settimana-${formatDateKey(weekStart)}.xlsx`)
+}
 
 const readErrorMessage = (error: unknown, fallback: string) => {
   if (axios.isAxiosError(error)) {
@@ -185,8 +231,15 @@ onMounted(() => {
         <strong>Caricamento programma...</strong>
       </div>
 
-      <div v-else class="program-table-wrap">
-        <table class="program-table">
+      <template v-else>
+        <div class="program-week-toolbar">
+          <button class="secondary-button" type="button" @click="downloadWeeklyExcel">
+            Scarica Excel
+          </button>
+        </div>
+
+        <div class="program-table-wrap">
+          <table class="program-table">
           <thead>
             <tr>
               <th rowspan="2" class="program-day-head">Giorno</th>
@@ -234,8 +287,9 @@ onMounted(() => {
               </td>
             </tr>
           </tbody>
-        </table>
-      </div>
+          </table>
+        </div>
+      </template>
     </template>
     <template v-else></template>
   </StaffShell>
@@ -272,6 +326,12 @@ onMounted(() => {
 
 .program-alert {
   margin-bottom: 1rem;
+}
+
+.program-week-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 0.75rem;
 }
 
 .program-table-wrap {
