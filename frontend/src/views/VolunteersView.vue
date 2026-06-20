@@ -58,6 +58,26 @@ type VolunteerGroupSummary = {
   unavailable_reason: string | null
 }
 
+type InvitationRead = {
+  id: string
+  event_id: string
+  volunteer_id: string
+  response: 'pending' | 'accepted' | 'declined'
+  note: string | null
+  responded_at: string | null
+  expires_at: string
+  signed_token: string
+  response_url: string
+}
+
+type WhatsAppMessageResponse = {
+  received: boolean
+}
+
+type WhatsAppMessagesResponse = {
+  messages: WhatsAppMessageResponse[]
+}
+
 type VolunteerDetailResponse = {
   volunteer: Volunteer
   associated_groups: VolunteerGroupSummary[]
@@ -116,6 +136,19 @@ const selectedAvailableGroup = computed(() => {
 const canAssignSelectedGroup = computed(() => {
   return Boolean(selectedAvailableGroup.value && isGroupAssignable(selectedAvailableGroup.value) && !isAssigningGroup.value)
 })
+
+const DEFAULT_INVITE_TEMPLATE = `Ciao {nome}! 👋
+
+Ti invitiamo come volontario LILT all'evento:
+
+📍 {titolo}
+📅 {data}
+🕐 {orario}
+📌 {luogo}
+
+Conferma al responsabile dell'evento.
+
+Grazie! — Staff LILT`
 
 const phoneHeaders = ['telefono', 'phone', 'cellulare', 'mobile', 'tel']
 const fullNameHeaders = ['nomecognome', 'fullname', 'full_name', 'nominativo']
@@ -271,6 +304,27 @@ const formatDateTime = (value: string): string => {
     dateStyle: 'medium',
     timeStyle: 'short',
   }).format(date)
+}
+
+const formatTime = (value: string): string => {
+  return new Date(value).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })
+}
+
+const fillInviteTemplate = (template: string, volunteer: Volunteer, event: VolunteerGroupSummary, link = ''): string => {
+  const date = new Date(event.starts_at).toLocaleDateString('it-IT', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  })
+  return template
+    .replace(/{nome}/g, volunteer.full_name.split(' ')[0])
+    .replace(/{cognome}/g, volunteer.full_name.split(' ').slice(1).join(' '))
+    .replace(/{titolo}/g, event.title)
+    .replace(/{data}/g, date)
+    .replace(/{orario}/g, `${formatTime(event.starts_at)} – ${formatTime(event.ends_at)}`)
+    .replace(/{luogo}/g, event.location)
+    .replace(/{link}/g, link || 'https://lilt.it/r/…')
 }
 
 const groupOptionLabel = (group: VolunteerGroupSummary): string => {
@@ -432,9 +486,10 @@ const openVolunteerModal = async (volunteer: Volunteer) => {
   await loadVolunteerDetail(volunteer.id)
 }
 
-const assignGroupToVolunteer = async () => {
+const inviteVolunteerToEvent = async () => {
   const detail = selectedVolunteerDetail.value
-  if (!detail || !selectedGroupEventId.value || !canAssignSelectedGroup.value) {
+  const selectedEvent = selectedAvailableGroup.value
+  if (!detail || !selectedEvent || !selectedGroupEventId.value || !canAssignSelectedGroup.value) {
     return
   }
 
@@ -442,17 +497,36 @@ const assignGroupToVolunteer = async () => {
   volunteerDetailError.value = ''
 
   try {
-    const response = await client.post<VolunteerDetailResponse>(
-      `/volunteers/${detail.volunteer.id}/groups`,
-      { event_id: selectedGroupEventId.value },
-    )
-    selectedVolunteerDetail.value = response.data
-    selectedGroupEventId.value = firstAssignableGroupId(response.data.available_groups)
+    const invitationsResponse = await client.post<InvitationRead[]>(`/events/${selectedEvent.event_id}/invitations`, {
+      volunteer_ids: [detail.volunteer.id],
+    })
+    const invitation = invitationsResponse.data.find((item) => item.volunteer_id === detail.volunteer.id)
+    if (!invitation) {
+      throw new Error('Invitation not returned')
+    }
+
+    const whatsappResponse = await client.post<WhatsAppMessagesResponse>('/whatsapp/messages', {
+      event_id: selectedEvent.event_id,
+      event_name: selectedEvent.title,
+      kind: 'invitation',
+      messages: [{
+        to: detail.volunteer.phone_e164,
+        message: fillInviteTemplate(DEFAULT_INVITE_TEMPLATE, detail.volunteer, selectedEvent, invitation.response_url),
+        volunteer_id: detail.volunteer.id,
+        recipient_name: detail.volunteer.full_name,
+      }],
+    })
+    const sent = whatsappResponse.data.messages.some((message) => message.received)
+    selectedVolunteerDetail.value = null
+    await loadVolunteerDetail(detail.volunteer.id)
+    if (!sent) {
+      volunteerDetailError.value = 'Invito creato, ma WhatsApp non ha confermato l\'invio.'
+    }
   } catch (error) {
     if (axios.isAxiosError(error)) {
-      volunteerDetailError.value = error.response?.data?.detail ?? 'Impossibile associare l\'evento selezionato'
+      volunteerDetailError.value = error.response?.data?.detail ?? 'Impossibile inviare l\'invito per l\'evento selezionato'
     } else {
-      volunteerDetailError.value = 'Impossibile associare l\'evento selezionato'
+      volunteerDetailError.value = 'Impossibile inviare l\'invito per l\'evento selezionato'
     }
   } finally {
     isAssigningGroup.value = false
@@ -857,7 +931,7 @@ onMounted(() => {
             </section>
 
             <section class="contact-card">
-              <strong>Associa a un evento</strong>
+              <strong>Invita a un evento</strong>
               <div class="assign-row">
                 <select
                   v-model="selectedGroupEventId"
@@ -877,9 +951,9 @@ onMounted(() => {
                   type="button"
                   class="import-button"
                   :disabled="!canAssignSelectedGroup"
-                  @click="assignGroupToVolunteer"
+                  @click="inviteVolunteerToEvent"
                 >
-                  {{ isAssigningGroup ? 'Associazione...' : 'Associa evento' }}
+                  {{ isAssigningGroup ? 'Invio...' : 'Invita a evento' }}
                 </button>
               </div>
               <p v-if="selectedVolunteerDetail.available_groups.length === 0" class="muted">
