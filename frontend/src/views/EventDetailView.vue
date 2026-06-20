@@ -108,13 +108,13 @@ const statusLabelMap: Record<string, string> = {
 
 const stateMeta: Record<VolunteerState, { label: string; pill: string }> = {
   invited: { label: 'Invitato', pill: '' },
-  available: { label: 'Disponibile', pill: 'pill--success' },
+  available: { label: 'Disponibile', pill: 'pill--available' },
   unavailable: { label: 'Non disponibile', pill: 'pill--danger' },
-  staffed: { label: 'In staff', pill: 'pill--accent' },
+  staffed: { label: 'In staff', pill: 'pill--staffed' },
 }
 
 const invitationStatusOptions: { response: EditableInvitationResponse; label: string }[] = [
-  { response: 'accepted', label: 'Confermato' },
+  { response: 'accepted', label: 'Disponibile' },
   { response: 'declined', label: 'Non disponibile' },
 ]
 
@@ -303,7 +303,7 @@ const updateInvitationStatus = async (row: VolunteerRow, response: EditableInvit
     }
 
     tableSuccess.value = response === 'accepted'
-      ? 'Candidatura confermata.'
+      ? 'Candidatura segnata come disponibile.'
       : 'Candidatura segnata come non disponibile.'
   } catch (error) {
     if (axios.isAxiosError(error)) {
@@ -768,9 +768,9 @@ onMounted(async () => {
               <span class="section-title">Volontari</span>
               <div class="stat-chips">
                 <span class="pill">{{ counts.invited }} invitati</span>
-                <span class="pill pill--success">{{ counts.available }} disponibili</span>
+                <span class="pill pill--available">{{ counts.available }} disponibili</span>
                 <span class="pill pill--danger">{{ counts.unavailable }} non disp.</span>
-                <span class="pill pill--accent">{{ counts.staffed }} in staff</span>
+                <span class="pill pill--staffed">{{ counts.staffed }} in staff</span>
               </div>
             </div>
           </div>
@@ -1206,6 +1206,18 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.pill--available {
+  background: rgba(255, 176, 32, 0.14);
+  color: #9a6300;
+  border-color: rgba(255, 176, 32, 0.34);
+}
+
+.pill--staffed {
+  background: rgba(63, 166, 106, 0.1);
+  color: #2d7a4f;
+  border-color: rgba(63, 166, 106, 0.25);
+}
+
 .volunteer-panel {
   overflow: visible;
   position: relative;
