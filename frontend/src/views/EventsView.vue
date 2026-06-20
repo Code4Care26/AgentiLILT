@@ -202,6 +202,26 @@ const formatDuration = (hours: number) => {
   return `${value} h`
 }
 
+const formatPreviewDate = (value: string) => {
+  if (!value) return 'GG/MM/AAAA'
+  const [year, month, day] = value.split('-')
+  if (!year || !month || !day) return 'GG/MM/AAAA'
+  return `${day}/${month}/${year}`
+}
+
+const formatPreviewTimeParts = (value: string) => {
+  const [hours = '--', minutes = '--'] = value.split(':')
+  return {
+    hours: hours.padStart(2, '0'),
+    minutes: minutes.padStart(2, '0'),
+    label: value || '--:--',
+  }
+}
+
+const previewDate = computed(() => formatPreviewDate(form.date))
+const startClock = computed(() => formatPreviewTimeParts(form.start_time))
+const endClock = computed(() => formatPreviewTimeParts(form.end_time))
+
 const loadEvents = async () => {
   isLoading.value = true
   errorMessage.value = ''
@@ -523,12 +543,109 @@ onMounted(() => {
   padding: 0;
 }
 
+.event-widget {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  gap: 0.85rem;
+  padding: 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background:
+    radial-gradient(circle at top right, color-mix(in srgb, var(--accent-soft) 40%, transparent), transparent 42%),
+    var(--surface);
+}
+
+.event-widget-date,
+.event-clock {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  padding: 0.75rem 0.8rem;
+}
+
+.event-widget-date {
+  display: grid;
+  align-content: start;
+  gap: 0.2rem;
+}
+
+.event-widget-label {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.event-widget-date strong {
+  font-size: 1.05rem;
+  letter-spacing: 0.02em;
+}
+
+.event-widget-date small,
+.event-clock small {
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+}
+
+.event-widget-clocks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.event-clock {
+  display: grid;
+  justify-items: center;
+  gap: 0.45rem;
+}
+
+.event-clock-face {
+  width: 100%;
+  min-height: 78px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: linear-gradient(180deg, var(--surface-strong), var(--paper));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  box-shadow: var(--shadow-sm);
+}
+
+.event-clock-unit {
+  min-width: 2.35rem;
+  height: 2.35rem;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.event-clock-sep {
+  color: var(--muted);
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
 .ev-col-actions .link-danger:disabled {
   cursor: not-allowed;
   opacity: 0.65;
 }
 
 @media (max-width: 900px) {
+  .event-widget {
+    grid-template-columns: 1fr;
+  }
+
+  .event-widget-clocks {
+    grid-template-columns: 1fr;
+  }
+
   .event-trow {
     grid-template-areas:
       'identity state'
