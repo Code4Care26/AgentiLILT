@@ -14,6 +14,7 @@ type EventSummary = {
   location: string
   starts_at: string
   ends_at: string
+  duration_hours: number
   slots_needed: number
   status: string
 }
@@ -71,7 +72,12 @@ const selectedVolunteer = computed(
 )
 
 const activeVolunteers = computed(() => volunteers.value.filter((volunteer) => volunteer.assignment_count > 0))
-const totalHours = computed(() => volunteers.value.reduce((sum, volunteer) => sum + volunteer.volunteered_hours, 0))
+const totalVolunteerHours = computed(() => volunteers.value.reduce((sum, volunteer) => sum + volunteer.volunteered_hours, 0))
+const totalHours = computed(() =>
+  events.value
+    .filter((event) => event.status === 'completed')
+    .reduce((sum, event) => sum + event.duration_hours, 0),
+)
 const totalAssignments = computed(() => volunteers.value.reduce((sum, volunteer) => sum + volunteer.assignment_count, 0))
 const completedEventsCount = computed(() => events.value.filter((event) => event.status === 'completed').length)
 const openEventsCount = computed(() => events.value.filter((event) => event.status === 'open').length)
@@ -79,7 +85,7 @@ const averageHours = computed(() => {
   if (activeVolunteers.value.length === 0) {
     return 0
   }
-  return totalHours.value / activeVolunteers.value.length
+  return totalVolunteerHours.value / activeVolunteers.value.length
 })
 
 const shareText = computed(() => (
