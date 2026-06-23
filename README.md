@@ -40,7 +40,7 @@ API docs: `http://localhost:8000/docs`
 
 API health check: `GET http://localhost:8000/health`
 
-## Messaging
+## Messaging setup
 
 Set up SMTP: myaccount.google.com/apppasswords
 
