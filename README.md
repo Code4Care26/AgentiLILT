@@ -39,3 +39,13 @@ Frontend: `http://localhost:5173`
 API docs: `http://localhost:8000/docs`
 
 API health check: `GET http://localhost:8000/health`
+
+## Messaging
+
+Set up SMTP: myaccount.google.com/apppasswords
+
+Set up WhatsApp token with Meta for Developers using Meta Business Suite
+
+business.facebook.com
+
+https://developers.facebook.com
