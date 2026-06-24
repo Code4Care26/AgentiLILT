@@ -49,3 +49,11 @@ Set up WhatsApp token with Meta for Developers using Meta Business Suite
 business.facebook.com
 
 https://developers.facebook.com
+
+## Login
+
+Currently the DB is set up with one admin user.
+
+Username: admin
+
+Password: admin1234
